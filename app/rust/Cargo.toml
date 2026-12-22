@@ -1,6 +1,6 @@
 [package]
 name = "rust_lib_somme"
-version = "0.7.9"
+version = "0.7.10"
 edition = "2021"
 license = "AGPL-3.0-only"
 description = "The bridge between Somme's Rust core and its Flutter app"
