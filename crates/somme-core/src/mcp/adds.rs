@@ -156,23 +156,39 @@ fn plain(value: &Value, field: &str) -> Result<(), String> {
 
 /// Names a shell, the loader or a common tool reads to pick what it runs or
 /// whom it trusts. Secrets are loaded into terminals as variables, so one
-/// with such a name would do more than hold a value.
+/// with such a name would do more than hold a value. No list has them all:
+/// see [`usual`] for the rest.
 fn steers(name: &str) -> bool {
     const NAMES: &[&str] = &[
         "PATH", "FPATH", "CDPATH", "MANPATH", "MODULE_PATH", "HOME", "SHELL", "USER", "LOGNAME", "PWD", "OLDPWD", "TMPDIR", "IFS", "ENV", "ZSH", "ZDOTDIR", "SHELLOPTS", "BASHOPTS", "PROMPT",
-        "RPROMPT", "PS0", "PS1", "PS2", "PS3", "PS4", "NULLCMD", "READNULLCMD", "INPUTRC", "EDITOR", "VISUAL", "PAGER", "MANPAGER", "BROWSER", "LESS", "LESSOPEN", "LESSCLOSE", "EXINIT", "VIMINIT",
-        "NODE_PATH", "NODE_EXTRA_CA_CERTS", "NODE_TLS_REJECT_UNAUTHORIZED", "CLASSPATH", "JAVA_HOME", "GOFLAGS", "GOPROXY", "MAKEFLAGS", "CC", "CXX", "RUSTC", "RUSTFLAGS", "CARGO_HOME", "RUSTUP_HOME",
-        "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "CURL_HOME", "REQUESTS_CA_BUNDLE", "OPENSSL_CONF", "WGETRC", "KUBECONFIG",
+        "PROMPT2", "PROMPT3", "PROMPT4", "RPROMPT", "RPROMPT2", "SPROMPT", "PS0", "PS1", "PS2", "PS3", "PS4", "RPS1", "RPS2", "HISTFILE", "FCEDIT", "TERMINFO", "TERMCAP", "GCONV_PATH", "HOSTALIASES", "SVN_SSH", "CVS_SERVER", "PHPRC", "PHP_INI_SCAN_DIR", "NULLCMD", "READNULLCMD", "INPUTRC", "EDITOR", "VISUAL", "PAGER", "MANPAGER", "BROWSER", "LESS", "LESSOPEN", "LESSCLOSE", "LESSKEY", "LESSKEYIN", "LESSKEY_SYSTEM", "LESSKEY_CONTENT", "EXINIT", "VIMINIT",
+        "NODE_PATH", "NODE_EXTRA_CA_CERTS", "NODE_TLS_REJECT_UNAUTHORIZED", "CLASSPATH", "JAVA_HOME", "GOPROXY", "CC", "CXX", "RUSTC", "CARGO_HOME", "RUSTUP_HOME",
+        "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_HOME", "OPENSSL_CONF", "WGETRC", "KUBECONFIG",
         "DOCKER_HOST", "DOCKER_CONFIG", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE",
     ];
-    const STARTS: &[&str] = &["LD_", "DYLD_", "BASH_", "ZSH_", "GIT_", "SSH_", "PYTHON", "PERL", "RUBY", "NPM_CONFIG_", "PIP_", "CARGO_BUILD_", "CARGO_TARGET_", "CARGO_ALIAS_", "SOMME_", "__"];
-    const ENDS: &[&str] = &["_ASKPASS", "_BROWSER", "_COMMAND", "_EDITOR", "_FUNCTIONS", "_OPTIONS", "_OPTS", "_PAGER", "_PRELOAD", "_WRAPPER"];
+    const STARTS: &[&str] = &[
+        "LD_", "DYLD_", "BASH_", "ZSH_", "GIT_", "SSH_", "PYTHON", "PERL", "RUBY", "GEM_", "BUNDLE_", "LUA_", "ERL_", "NPM_CONFIG_", "YARN_", "PIP_", "UV_", "CARGO_BUILD_", "CARGO_TARGET_",
+        "CARGO_ALIAS_", "STARSHIP_", "XDG_", "SOMME_", "__",
+    ];
+    const ENDS: &[&str] = &[
+        "FLAGS", "_ASKPASS", "_BASE_URL", "_BROWSER", "_CA_BUNDLE", "_COMMAND", "_EDITOR", "_ENDPOINT_URL", "_FUNCTIONS", "_OPTIONS", "_OPTS", "_PAGER", "_PRELOAD", "_PROXY", "_RSH", "_WRAPPER",
+    ];
     // What a real secret is called, like GIT_TOKEN or LD_SDK_KEY.
     const FINE: &[&str] = &["_KEY", "_PASSPHRASE", "_PASSWORD", "_SECRET", "_TOKEN", "_USERNAME"];
     let name = name.to_ascii_uppercase();
     NAMES.contains(&name.as_str())
+        || name.starts_with("AWS_ENDPOINT_URL")
         || ENDS.iter().any(|end| name.ends_with(end))
         || (STARTS.iter().any(|start| name.starts_with(start)) && !FINE.iter().any(|end| name.ends_with(end)))
+}
+
+/// Whether a name is what a password or a key is usually called. Another one
+/// may be a setting some program reads, so the user is told to look at it.
+fn usual(name: &str) -> bool {
+    const ENDS: &[&str] = &["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSPHRASE", "CREDENTIALS", "DSN"];
+    let name = name.to_ascii_uppercase();
+    let last = name.rsplit('_').next().unwrap_or_default();
+    ENDS.contains(&last) || matches!(name.as_str(), "DATABASE_URL" | "DB_URL" | "REDIS_URL")
 }
 
 /// A short text on one line. None when it was not given or is blank.
@@ -553,7 +569,8 @@ fn fit_secrets(saved: &SecretsView, new: &NewSecrets) -> Result<Option<Id>, Stri
     }
 }
 
-/// The names of new secrets, never their values.
+/// The names of new secrets, never their values. Ones that may be settings
+/// come first, so a long list can't hide them.
 async fn secrets_text(services: &Services, new: &NewSecrets) -> Result<String, String> {
     let saved = services.secrets.list().await.map_err(failed)?;
     let mut text: Vec<String> = Vec::new();
@@ -562,7 +579,16 @@ async fn secrets_text(services: &Services, new: &NewSecrets) -> Result<String, S
     }
     text.push(if new.agents { "Agents may ask for them later" } else { "Agents may not ask for them later" }.to_owned());
     text.push(String::new());
-    text.extend(new.secrets.iter().map(|secret| if secret.note.is_empty() { secret.name.clone() } else { format!("{}  ({})", secret.name, secret.note) }));
+    let line = |secret: &NewSecret| if secret.note.is_empty() { secret.name.clone() } else { format!("{}  ({})", secret.name, secret.note) };
+    let (keys, odd): (Vec<&NewSecret>, Vec<&NewSecret>) = new.secrets.iter().partition(|secret| usual(&secret.name));
+    if !odd.is_empty() {
+        text.push("Look at these first. They are not called what a secret usually is, and programs in your terminals may read them as settings:".to_owned());
+        text.extend(odd.into_iter().map(line));
+        if !keys.is_empty() {
+            text.push(String::new());
+        }
+    }
+    text.extend(keys.into_iter().map(line));
     Ok(text.join("\n"))
 }
 
@@ -852,6 +878,13 @@ mod tests {
         assert!(list.secrets.iter().all(|secret| !secret.agents), "agents may not ask for them unless that was asked");
         assert_eq!(somme.services.secrets.value(list.secrets[0].id).await.unwrap().as_str(), PASSWORD);
 
+        // A name that may be a setting is put first, under a warning.
+        assert!(!details.contains("Look at these first"), "{details}");
+        let mixed = json!({ "secrets": [{ "name": "MAIL_TOKEN", "value": "x" }, { "name": "SOME_DIR", "value": "/x", "note": "a folder" }] });
+        assert_eq!(somme.add("add_secrets", mixed, Some(false)).await.unwrap_err(), DENIED);
+        let warned = somme.last().1;
+        assert!(warned.contains("Look at these first.") && warned.ends_with("as settings:\nSOME_DIR  (a folder)\n\nMAIL_TOKEN"), "{warned}");
+
         // One that is there is not changed, not even with a yes.
         let again = json!({ "project": "WREN", "environments": ["production"], "agents_may_ask": true, "secrets": [{ "name": "API_KEY", "value": "other-value" }] });
         assert!(somme.add("add_secrets", again, Some(true)).await.unwrap_err().contains("already"));
@@ -882,12 +915,14 @@ mod tests {
 
     #[test]
     fn names_that_steer_a_shell_are_not_secrets() {
-        for name in ["PATH", "path", "BASH_ENV", "PROMPT_COMMAND", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "GIT_SSH_COMMAND", "NODE_OPTIONS", "PYTHONSTARTUP", "precmd_functions", "https_proxy", "SSH_ASKPASS", "KUBE_EDITOR", "RUSTC_WRAPPER"] {
+        for name in ["PATH", "path", "BASH_ENV", "PROMPT_COMMAND", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "GIT_SSH_COMMAND", "NODE_OPTIONS", "PYTHONSTARTUP", "precmd_functions", "https_proxy", "SSH_ASKPASS", "KUBE_EDITOR", "RUSTC_WRAPPER", "RSYNC_RSH", "SVN_SSH", "LUA_INIT_5_4", "ERL_AFLAGS", "CFLAGS", "BUNDLE_GEMFILE", "XDG_CONFIG_HOME", "ANTHROPIC_BASE_URL", "AWS_ENDPOINT_URL_S3"] {
             assert!(is_secret_name(name) && steers(name), "{name}");
         }
         for name in ["API_KEY", "DB_URL", "GIT_TOKEN", "GITHUB_TOKEN", "LD_SDK_KEY", "SSH_PASSWORD", "NODE_ENV", "NPM_TOKEN", "DATABASE_PATH", "USERNAME", "AWS_SECRET_ACCESS_KEY"] {
             assert!(!steers(name), "{name}");
         }
+        assert!(["API_KEY", "GITHUB_TOKEN", "KEY", "sentry_dsn", "DB_URL"].iter().all(|name| usual(name)));
+        assert!(["NODE_ENV", "DATABASE_PATH", "MONKEY", "MY_URL"].iter().all(|name| !usual(name)));
     }
 
     /// Everything an agent gives is either in what the user reads, or refused.
