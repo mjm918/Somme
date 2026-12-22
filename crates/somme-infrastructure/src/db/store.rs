@@ -11,6 +11,9 @@ use turso::{Connection, Value};
 use crate::db::migrations::{DATA_TABLES, migrate};
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
+/// Signed in, but Somme Cloud gave no new pass for the sync server, as when
+/// this computer is offline.
+pub const NO_TOKEN: &str = "could not get a sync token";
 /// How long a query waits for turso to finish bringing in changes from
 /// another device, or folding in its write log.
 const BUSY_WAIT: Duration = Duration::from_secs(15);
@@ -102,10 +105,8 @@ impl Backend {
             .with_auth_token_fn(move || {
                 let tokens = Arc::clone(&tokens);
                 async move {
-                    tokens
-                        .token()
-                        .await
-                        .ok_or_else(|| turso::Error::Misuse("not signed in to Somme Cloud".into()))
+                    let why = if tokens.available() { NO_TOKEN } else { "not signed in to Somme Cloud" };
+                    tokens.token().await.ok_or_else(|| turso::Error::Misuse(why.into()))
                 }
             });
         let db = tokio::time::timeout(OPEN_TIMEOUT, builder.build())

@@ -46,6 +46,11 @@ pub fn shell_word(path: &Path) -> Option<String> {
     word(path.to_str()?, cfg!(windows))
 }
 
+/// [`shell_word`] for a path on a server.
+pub fn server_word(path: &Path) -> Option<String> {
+    word(path.to_str()?, false)
+}
+
 fn word(text: &str, windows: bool) -> Option<String> {
     // Typed into a terminal these are keys, not text: Ctrl-U wipes the line
     // typed so far and Enter runs what follows.

@@ -27,6 +27,14 @@ class Pressable extends StatefulWidget {
 
 class _PressableState extends State<Pressable> {
   bool _hover = false, _down = false, _focus = false;
+  final _node = FocusNode(debugLabel: 'Pressable');
+  late final _press = _Press(_node, () => widget.onTap?.call());
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,12 +47,13 @@ class _PressableState extends State<Pressable> {
       label: widget.label,
       selected: widget.selected,
       child: FocusableActionDetector(
+        focusNode: _node,
         enabled: enabled,
         mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
         onShowHoverHighlight: (v) => setState(() => _hover = v),
         onShowFocusHighlight: (v) => setState(() => _focus = v),
         shortcuts: const {SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(), SingleActivator(LogicalKeyboardKey.space): ActivateIntent()},
-        actions: {ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => widget.onTap?.call())},
+        actions: {ActivateIntent: _press},
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapDown: enabled ? (_) => setState(() => _down = true) : null,
@@ -68,4 +77,19 @@ class _PressableState extends State<Pressable> {
       ),
     );
   }
+}
+
+/// Enter and Space press a control only while it has the keyboard itself. In
+/// a text box inside it, like a tab's name being typed, they belong to the
+/// box: Enter is done there, and Space is a space.
+class _Press extends Action<ActivateIntent> {
+  _Press(this.node, this.press);
+  final FocusNode node;
+  final VoidCallback press;
+
+  @override
+  bool isEnabled(ActivateIntent intent) => node.hasPrimaryFocus;
+
+  @override
+  void invoke(ActivateIntent intent) => press();
 }

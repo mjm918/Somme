@@ -1065,6 +1065,26 @@ pub fn term_shell_waits(id: u64) -> bool {
     })
 }
 
+/// Puts pictures pasted from the clipboard, files on this computer, where the
+/// shell runs. Gives their paths there, each as one word for the shell.
+pub async fn term_place_pictures(id: u64, paths: Vec<String>) -> Result<Vec<String>, ApiError> {
+    let failed = |why: String| ApiError::new("paste", why);
+    let (_, _, disk) = shell_place(id).ok_or_else(|| failed("The terminal is not connected.".to_owned()))?;
+    let disk = run(disk).await.ok_or_else(|| failed("This server doesn't take files.".to_owned()))?;
+    disk.run(move |disk| {
+        paths
+            .iter()
+            .map(|path| {
+                let there = disk.place_picture(std::path::Path::new(path)).map_err(|err| err.to_string())?;
+                let word = if disk.is_local() { drop::shell_word(&there) } else { drop::server_word(&there) };
+                word.ok_or_else(|| "Its name has characters the shell would act on.".to_owned())
+            })
+            .collect::<Result<Vec<_>, String>>()
+    })
+    .await
+    .map_err(failed)
+}
+
 /// What an upload did.
 pub struct Uploaded {
     pub files: u64,

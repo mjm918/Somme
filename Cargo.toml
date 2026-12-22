@@ -12,9 +12,15 @@ members = [
     "crates/somme-core",
     "app/rust",
 ]
+# Others' crates, copied here to change them.
+exclude = ["vendor"]
+
+# See vendor/turso/SOMME.md.
+[patch.crates-io]
+turso = { path = "vendor/turso" }
 
 [workspace.package]
-version = "0.7.8"
+version = "0.7.9"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.88"

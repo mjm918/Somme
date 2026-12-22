@@ -885,6 +885,7 @@ class _GroupHeadState extends State<_GroupHead> {
   void _end({required bool save}) {
     final box = _name;
     if (box == null) return;
+    if (_nameFocus.hasFocus) _keysToFront();
     setState(() => _name = null);
     widget.onRenamed(save ? box.text : null);
     WidgetsBinding.instance.addPostFrameCallback((_) => box.dispose());
@@ -1885,6 +1886,12 @@ class _TabChip extends StatefulWidget {
   State<_TabChip> createState() => _TabChipState();
 }
 
+/// Enter or Esc in a name being typed leaves the keyboard with no one: the
+/// terminal in front takes it back. After a click elsewhere it is there already.
+void _keysToFront() {
+  if (core.work.active case final TermTab front) front.pane.focusAsk.value++;
+}
+
 class _TabChipState extends State<_TabChip> {
   WorkTab get tab => widget.tab;
 
@@ -1942,6 +1949,7 @@ class _TabChipState extends State<_TabChip> {
   void _endRename({required bool save}) {
     final box = _name;
     if (box == null) return;
+    if (_nameFocus.hasFocus) _keysToFront();
     if (save) tab.rename(box.text);
     setState(() => _name = null);
     WidgetsBinding.instance.addPostFrameCallback((_) => box.dispose());

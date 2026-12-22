@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../core/core.dart';
@@ -55,6 +56,41 @@ class Native {
       return null;
     } on MissingPluginException {
       return null;
+    }
+  }
+
+  /// The name of a clipboard of its own for a test, so it leaves the
+  /// user's alone.
+  @visibleForTesting
+  static String? testBoard;
+
+  /// Files on this computer that hold the pictures a paste into a terminal
+  /// means: picture files copied in Finder, or a copied picture saved to a
+  /// new file. Empty when the clipboard holds text or nothing. Only the Mac
+  /// says so far.
+  static Future<List<String>> pastePictures() async {
+    if (!Platform.isMacOS) return const [];
+    _start();
+    try {
+      final found = await _channel.invokeListMethod<Map<Object?, Object?>>('pastePictures', {'board': testBoard});
+      final paths = <String>[];
+      for (final picture in found ?? const <Map<Object?, Object?>>[]) {
+        if (picture['path'] case final String path) {
+          paths.add(path);
+        } else if (picture case {'bytes': final Uint8List bytes, 'ending': final String ending}) {
+          // A folder of its own that only the user may look into. The system
+          // clears it out after some days.
+          final dir = await Directory.systemTemp.createTemp('somme-');
+          final file = File('${dir.path}/picture.$ending');
+          await file.writeAsBytes(bytes, flush: true);
+          paths.add(file.path);
+        }
+      }
+      return paths;
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
     }
   }
 

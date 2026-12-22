@@ -10,7 +10,8 @@ use tokio::sync::{Mutex as AsyncMutex, Notify};
 use crate::db::config::{DataPaths, SyncConfig};
 use crate::db::migrations::holds_vault_items;
 use crate::db::repository::SqlRepository;
-use crate::db::store::{Backend, Store, StoreError, TokenSource};
+use crate::db::store::{Backend, NO_TOKEN, Store, StoreError, TokenSource};
+
 /// How often to look for changes from other devices while Somme is in
 /// front, or was busy a moment ago. Short, so a setting changed on one shows
 /// on the others within seconds. A look that finds nothing new is one small
@@ -38,6 +39,36 @@ const FOLD_LOG_AT: u64 = 32 * 1024 * 1024;
 const PUSH_DEBOUNCE: Duration = Duration::from_millis(300);
 /// How often to try again while the synced database won't open.
 const RETRY_INTERVAL: Duration = Duration::from_secs(10);
+/// How long sync may fail to reach its server before the app says so. Most
+/// of these end within seconds, as when the computer wakes or changes
+/// networks, and the next look gets through.
+const QUIET_FAILURE: Duration = Duration::from_secs(60);
+/// What the user reads when the server can't be reached.
+const NO_SERVER: &str = "Can't reach the sync server. Your changes are safe on this computer, and Somme keeps trying.";
+
+/// Whether a sync got stuck on its way to the server, rather than going wrong
+/// there or here.
+fn on_the_way(err: &str) -> bool {
+    ["http request failed", "error reading response body", NO_TOKEN].iter().any(|sign| err.contains(sign))
+}
+
+/// What the user reads when a sync fails.
+fn sync_error(err: &str) -> String {
+    if on_the_way(err) { NO_SERVER.into() } else { err.to_owned() }
+}
+
+/// Whether a failed sync says nothing yet. When the user asked for it, they
+/// always hear.
+fn holds_back(run: Run, on_the_way: bool, failing_for: Duration) -> bool {
+    run != Run::Shown && on_the_way && failing_for < QUIET_FAILURE
+}
+
+/// Sends what changed here, and brings what changed elsewhere. True when
+/// something did.
+async fn exchange(db: &turso::sync::Database) -> turso::Result<bool> {
+    db.push().await?;
+    db.pull().await
+}
 
 fn gateway_error(err: impl std::fmt::Display) -> GatewayError {
     GatewayError::Connection(err.to_string())
@@ -84,6 +115,8 @@ pub struct TursoSync {
     busy_at: Mutex<Instant>,
     /// When the app was last told the sync state.
     told_at: Mutex<Instant>,
+    /// Since when every sync failed. None while it works.
+    failing_since: Mutex<Option<Instant>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -95,6 +128,8 @@ fn open_error(err: &impl std::fmt::Display) -> String {
     let err = err.to_string();
     if err.contains("ocking") {
         "Another copy of Somme has your synced data open. Somme keeps trying and syncs as soon as it is free.".into()
+    } else if on_the_way(&err) {
+        NO_SERVER.into()
     } else {
         format!("could not open synced database: {err}")
     }
@@ -181,6 +216,7 @@ impl TursoSync {
             in_front: AtomicBool::new(true),
             busy_at: Mutex::new(Instant::now()),
             told_at: Mutex::new(Instant::now()),
+            failing_since: Mutex::new(None),
         }))
     }
 
@@ -261,13 +297,18 @@ impl TursoSync {
         if run != Run::Look {
             self.update(|s| s.syncing = true);
         }
-        let result = async {
-            db.push().await?;
-            db.pull().await
-        }
-        .await;
+        let mut result = exchange(db).await;
+        // The connection it kept may be gone, as after the computer slept or
+        // changed networks. After a failure turso opens a new one, so the
+        // second try gets through unless there really is no way there.
+        if let Err(err) = &result
+            && on_the_way(&err.to_string()) {
+                tracing::debug!(%err, "sync did not get through, trying once more");
+                result = exchange(db).await;
+            }
         match result {
             Ok(changed) => {
+                *lock(&self.failing_since) = None;
                 if changed {
                     self.busy();
                 }
@@ -289,17 +330,23 @@ impl TursoSync {
                 Ok(())
             }
             Err(err) => {
-                let err = err.to_string();
+                let raw = err.to_string();
+                let said = sync_error(&raw);
+                let failing_for = lock(&self.failing_since).get_or_insert_with(Instant::now).elapsed();
+                let quiet = holds_back(run, on_the_way(&raw), failing_for);
                 // Offline, each look fails the same way: said once.
-                let tell = run != Run::Look || self.state().last_error.as_deref() != Some(err.as_str());
+                let tell = run != Run::Look || (!quiet && self.state().last_error.as_deref() != Some(said.as_str()));
+                tracing::debug!(err = %raw, quiet, "sync failed");
                 self.set(
                     |s| {
                         s.syncing = false;
-                        s.last_error = Some(err.clone());
+                        if !quiet {
+                            s.last_error = Some(said.clone());
+                        }
                     },
                     tell,
                 );
-                Err(GatewayError::Connection(err))
+                Err(GatewayError::Connection(said))
             }
         }
     }
@@ -494,8 +541,24 @@ mod tests {
         assert!(tell_after(Run::Shown, false, false, soon));
     }
 
+    #[test]
+    fn a_line_that_dropped_is_said_plainly_and_only_when_it_lasts() {
+        let dropped = "sync engine operation failed: database sync engine error: http request failed: client error (SendRequest)";
+        assert_eq!(sync_error(dropped), NO_SERVER);
+        assert_eq!(sync_error("sync failed: no such table: hosts"), "sync failed: no such table: hosts");
+
+        let (soon, long) = (Duration::from_secs(5), QUIET_FAILURE);
+        assert!(holds_back(Run::Look, true, soon));
+        assert!(holds_back(Run::Sent, true, soon), "the next look sends it");
+        assert!(!holds_back(Run::Shown, true, soon), "Sync Now always answers");
+        assert!(!holds_back(Run::Look, true, long));
+        assert!(!holds_back(Run::Look, false, soon), "a real problem shows at once");
+    }
+
     #[tokio::test]
     async fn sync_stays_on_and_says_why_while_its_database_will_not_open() {
+        // As the app does when it starts: turso's worker needs one picked.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::new(dir.path()).unwrap();
         SyncConfig {

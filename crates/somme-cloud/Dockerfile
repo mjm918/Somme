@@ -3,6 +3,7 @@ FROM rust:1.97-bookworm AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates/somme-cloud crates/somme-cloud
+COPY vendor vendor
 # Only the cloud crate is copied in, so cut the workspace down to it.
 RUN sed -i '/^members = \[/,/^\]/c members = ["crates/somme-cloud"]' Cargo.toml \
     && cargo build --release -p somme-cloud

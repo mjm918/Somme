@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import UniformTypeIdentifiers
 import UserNotifications
 
 /// Asks the Rust side whether the program was started for a job with no
@@ -109,6 +110,8 @@ class NativeBits: NSObject {
         result(nil)
       case "pasteImage":
         result(self?.pastedImage())
+      case "pastePictures":
+        result(self?.pastedPictures(from: args?["board"] as? String) ?? [])
       case "reduceMotion":
         result(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
       default:
@@ -138,11 +141,53 @@ class NativeBits: NSObject {
       if ["png", "jpg", "jpeg", "gif", "webp", "bmp"].contains(ext) { return FlutterStandardTypedData(bytes: data) }
       if let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) { return FlutterStandardTypedData(bytes: png) }
     }
-    if let png = board.data(forType: .png) { return FlutterStandardTypedData(bytes: png) }
-    if let tiff = board.data(forType: .tiff), let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-      return FlutterStandardTypedData(bytes: png)
+    return copiedPicture(board).map { FlutterStandardTypedData(bytes: $0.data) }
+  }
+
+  /// The picture data on the clipboard, and the file ending it goes by. Apps
+  /// differ in what they copy: PNG, TIFF, or only a JPEG or HEIC, as chat
+  /// apps do.
+  private func copiedPicture(_ board: NSPasteboard) -> (data: Data, ending: String)? {
+    if let png = board.data(forType: .png) { return (png, "png") }
+    let jpeg = NSPasteboard.PasteboardType(UTType.jpeg.identifier)
+    if let data = board.data(forType: jpeg) { return (data, "jpg") }
+    for type in board.types ?? [] where UTType(type.rawValue)?.conforms(to: .image) == true {
+      if let data = board.data(forType: type), let png = asPNG(data) { return (png, "png") }
     }
+    // Whatever else the Mac can read as a picture.
+    if let image = NSImage(pasteboard: board), let tiff = image.tiffRepresentation, let png = asPNG(tiff) { return (png, "png") }
     return nil
+  }
+
+  private func asPNG(_ data: Data) -> Data? {
+    NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:])
+  }
+
+  /// The pictures a paste into a terminal means, each as the path of its file
+  /// or as bytes to save. Empty when the text on the clipboard is meant.
+  /// A test names a clipboard of its own.
+  private func pastedPictures(from name: String?) -> [[String: Any]] {
+    let board = name.map { NSPasteboard(name: NSPasteboard.Name($0)) } ?? NSPasteboard.general
+    // Picture files. They come with their names as text.
+    if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+      let pictures = urls.compactMap { url -> [String: Any]? in
+        guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true else { return nil }
+        let ending = url.pathExtension.lowercased()
+        let known = ["png", "jpg", "jpeg", "gif", "webp"].contains(ending)
+        // A file kept inside another app is only open to Somme, not to the
+        // programs in its terminals, so those get a copy.
+        let inApp = url.path.contains("/Library/Containers/") || url.path.contains("/Library/Group Containers/")
+        if known && !inApp { return ["path": url.path] }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        if known { return ["bytes": FlutterStandardTypedData(bytes: data), "ending": ending] }
+        return asPNG(data).map { ["bytes": FlutterStandardTypedData(bytes: $0), "ending": "png"] }
+      }
+      // With other files among them, it is not about the pictures.
+      if pictures.count == urls.count { return pictures }
+    }
+    // Spreadsheets and documents add a picture of the text they copy.
+    if let text = board.string(forType: .string), !text.isEmpty { return [] }
+    return copiedPicture(board).map { [["bytes": FlutterStandardTypedData(bytes: $0.data), "ending": $0.ending]] } ?? []
   }
 
   /// Posts a note to the notification center. A newer note with the same

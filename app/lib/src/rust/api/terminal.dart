@@ -197,6 +197,11 @@ String termCdCommand({required String word}) => RustLib.instance.api.crateApiTer
 /// Somme's hooks that is a guess: no full-screen program is open.
 bool termShellWaits({required int id}) => RustLib.instance.api.crateApiTerminalTermShellWaits(id: id);
 
+/// Puts pictures pasted from the clipboard, files on this computer, where the
+/// shell runs. Gives their paths there, each as one word for the shell.
+Future<List<String>> termPlacePictures({required int id, required List<String> paths}) =>
+    RustLib.instance.api.crateApiTerminalTermPlacePictures(id: id, paths: paths);
+
 /// Copies files and folders from this computer into the shell's folder on
 /// the server, or its home folder when the shell doesn't say where it is.
 Future<Uploaded> termUpload({required int id, required List<String> paths}) => RustLib.instance.api.crateApiTerminalTermUpload(id: id, paths: paths);

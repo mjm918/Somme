@@ -284,6 +284,45 @@ impl Disk {
         upload(files.as_ref(), local, &remote(dir), 0)
     }
 
+    /// Where a program in this shell can open the picture at `local`, a file
+    /// on this computer. On a server it is copied up first, into a new folder
+    /// in /tmp that only the user may look into and that the server clears
+    /// out by itself.
+    pub fn place_picture(&self, local: &Path) -> Result<PathBuf, DiskError> {
+        let Disk::Remote { files, .. } = self else { return Ok(local.to_owned()) };
+        let ending = local.extension().and_then(|e| e.to_str()).filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric())).unwrap_or("png");
+        let folder = format!("somme-{}", uuid::Uuid::new_v4().simple());
+        let private = format!("/tmp/{folder}");
+        let dir = if block(files.mkdir(&private)).is_ok() {
+            if block(files.chmod(&private, 0o700)).is_ok() {
+                private
+            } else {
+                // Others on the server could look: not there, then.
+                let _ = block(files.remove(&private, true));
+                self.make_home_folder(&folder)?
+            }
+        } else {
+            self.make_home_folder(&folder)?
+        };
+        let target = format!("{dir}/picture.{ending}");
+        block(files.upload(local, &target))?;
+        Ok(PathBuf::from(target))
+    }
+
+    /// A new folder in the cache of the user's home, for a server with no
+    /// /tmp of the usual kind.
+    fn make_home_folder(&self, name: &str) -> Result<String, DiskError> {
+        let Disk::Remote { files, .. } = self else { return Err(DiskError::Other("This is not a server.".into())) };
+        let home = self.find_home().ok_or_else(|| DiskError::Other("The server didn't say where your home folder is.".into()))?;
+        let cache = format!("{}/.cache", remote(&home).trim_end_matches('/'));
+        // It may be there already. A real problem shows up on the next one.
+        let _ = block(files.mkdir(&cache));
+        let dir = format!("{cache}/{name}");
+        block(files.mkdir(&dir))?;
+        let _ = block(files.chmod(&dir, 0o700));
+        Ok(dir)
+    }
+
     /// Renames or moves a file or folder.
     pub fn rename(&self, from: &Path, to: &Path) -> Result<(), DiskError> {
         if self.is_dir(to).is_some() {
@@ -451,6 +490,39 @@ mod tests {
         assert_eq!(std::fs::read_to_string(up.join("notes.txt")).unwrap(), "notes");
         assert!(Disk::Local.upload(&project, home).is_err());
     }
+
+    #[test]
+    fn a_pasted_picture_goes_where_the_shell_runs() {
+        let (here, server) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let picture = here.path().join("pasted.jpg");
+        std::fs::write(&picture, "a picture").unwrap();
+        // Here, it stays where it is.
+        assert_eq!(Disk::Local.place_picture(&picture), Ok(picture.clone()));
+
+        std::fs::create_dir_all(server.path().join("home/me")).unwrap();
+        std::fs::create_dir(server.path().join("tmp")).unwrap();
+        let disk = fake::disk(server.path());
+        let first = disk.place_picture(&picture).unwrap();
+        let second = disk.place_picture(&picture).unwrap();
+        assert_ne!(first, second, "a new paste never replaces an older one");
+        for path in [&first, &second] {
+            assert!(path.starts_with("/tmp") && path.ends_with("picture.jpg"), "{path:?}");
+            let up = server.path().join(path.strip_prefix("/").unwrap());
+            assert_eq!(std::fs::read_to_string(&up).unwrap(), "a picture");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                let mode = std::fs::metadata(up.parent().unwrap()).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o700, "only the user may look");
+            }
+        }
+
+        // No /tmp there: the home folder.
+        std::fs::remove_dir_all(server.path().join("tmp")).unwrap();
+        let home = disk.place_picture(&picture).unwrap();
+        assert!(home.starts_with("/home/me/.cache"), "{home:?}");
+        assert!(server.path().join(home.strip_prefix("/").unwrap()).is_file());
+    }
 }
 
 /// A server for tests, with its files in a folder on this computer. Paths
@@ -528,6 +600,12 @@ pub mod fake {
 
         async fn mkdir(&self, path: &str) -> Result<(), GatewayError> {
             std::fs::create_dir(self.local(path)).map_err(error)
+        }
+
+        #[cfg(unix)]
+        async fn chmod(&self, path: &str, mode: u32) -> Result<(), GatewayError> {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(self.local(path), std::fs::Permissions::from_mode(mode)).map_err(error)
         }
 
         async fn rename(&self, from: &str, to: &str) -> Result<(), GatewayError> {

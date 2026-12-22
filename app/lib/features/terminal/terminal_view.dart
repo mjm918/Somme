@@ -14,6 +14,7 @@ import '../notes/notes_model.dart';
 import '../secrets/secrets_model.dart';
 import '../secrets/term_secrets.dart';
 import '../../core/core.dart';
+import '../../platform/native.dart';
 import '../../platform/platform_info.dart' as os;
 import '../../src/rust/api/terminal.dart' as rs;
 import '../../src/rust/api/voice.dart' as vo;
@@ -519,6 +520,7 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
         if (!_focus.hasFocus && !inBox) return false;
         _copy();
       case TermCommand.paste:
+        if (_boxFocus.hasFocus) unawaited(_pasteIntoBox());
         if (!_focus.hasFocus) return false;
         _paste();
       case TermCommand.selectAll:
@@ -633,6 +635,8 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
       _paste();
       return true;
     }
+    // The command box pastes text by itself, but not pictures.
+    if (_boxFocus.hasFocus && key == LogicalKeyboardKey.keyV) unawaited(_pasteIntoBox());
     if (_focus.hasFocus && key == LogicalKeyboardKey.keyA) {
       _selectAll();
       return true;
@@ -1274,15 +1278,44 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
   }
 
   Future<void> _paste() async {
+    if (await _pastePictures() || !mounted) return;
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
     if (text == null || text.isEmpty || !mounted) return;
     _insertText(text);
     unawaited(secretStore.spot(term, text));
   }
 
+  /// A paste in the command box, which pastes text by itself: only a copied
+  /// picture is left to do here.
+  Future<void> _pasteIntoBox() async {
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    if (text == null || text.isEmpty) await _pastePictures();
+  }
+
+  /// Pastes copied pictures as the paths of their files, which programs like
+  /// Claude Code open as pictures. For a shell on a server they are copied
+  /// there first. False when the clipboard holds none.
+  Future<bool> _pastePictures() async {
+    int? note;
+    try {
+      final pictures = await Native.pastePictures();
+      if (pictures.isEmpty) return false;
+      if (!mounted || !term.takesDrops) return true;
+      if (!term.local) note = term.addNote(pictures.length == 1 ? 'Copying the picture to the server…' : 'Copying ${pictures.length} pictures to the server…');
+      final words = await rs.termPlacePictures(id: id, paths: pictures);
+      if (note != null) term.dropNote(note);
+      // Only here: another pane's computer doesn't have the file.
+      _insertText('${words.join(' ')} ', mirror: false);
+      return true;
+    } on Object catch (e) {
+      term.endNote(note ?? term.addNote(''), "Can't paste the picture. ${sayError(e)}", NoteState.failed);
+      return true;
+    }
+  }
+
   /// Puts text where typing goes: the command box at a prompt, the running
-  /// program else.
-  void _insertText(String text) {
+  /// program else. With `mirror`, also in the panes that get what is typed.
+  void _insertText(String text, {bool mirror = true}) {
     if (text.isEmpty || !mounted) return;
     if (_boxWanted) {
       final sel = _box.selection;
@@ -1295,7 +1328,7 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
       _boxFocus.requestFocus();
     } else {
       rs.termPaste(id: id, text: text);
-      _mirror((other) => rs.termPaste(id: other, text: text));
+      if (mirror) _mirror((other) => rs.termPaste(id: other, text: text));
       _typed();
     }
   }
