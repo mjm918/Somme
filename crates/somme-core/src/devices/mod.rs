@@ -134,11 +134,27 @@ pub struct Devices {
     once: Mutex<HashMap<String, Instant>>,
     /// Where computers are, when told rather than looked up (tests).
     addresses: Mutex<HashMap<EndpointId, EndpointAddr>>,
+    /// See [`Self::twin`].
+    twin: Mutex<Option<Arc<Devices>>>,
 }
 
 impl Devices {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
+        data_dir: &Path,
+        network: Network,
+        vault: Arc<VaultService>,
+        preferences: Arc<PreferenceService>,
+        pty: Arc<dyn PtyGateway>,
+        prompter: Arc<dyn Prompter>,
+        changed: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Arc<Self>> {
+        Self::named(computer_name(), data_dir, network, vault, preferences, pty, prompter, changed)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn named(
+        name: String,
         data_dir: &Path,
         network: Network,
         vault: Arc<VaultService>,
@@ -156,7 +172,7 @@ impl Devices {
             me: me.clone(),
             data_dir: data_dir.to_owned(),
             key,
-            name: computer_name(),
+            name,
             network,
             vault,
             preferences,
@@ -171,7 +187,50 @@ impl Devices {
             tabs: OnceLock::new(),
             once: Mutex::new(HashMap::new()),
             addresses: Mutex::new(HashMap::new()),
+            twin: Mutex::new(None),
         }))
+    }
+
+    /// Another computer of the same account inside this process, for tests of
+    /// the whole app: it lets this one in without asking. Only where links
+    /// never leave this computer. Gives its id.
+    pub async fn twin(self: &Arc<Self>, name: &str, tabs: OpenTabs) -> Result<String> {
+        if self.network != Network::Loopback {
+            return Err(anyhow!("only for tests"));
+        }
+        struct Yes;
+        #[async_trait::async_trait]
+        impl Prompter for Yes {
+            async fn ask(&self, _: &str, _: somme_application::ports::PromptKind) -> somme_application::ports::PromptAnswer {
+                somme_application::ports::PromptAnswer::Accept
+            }
+        }
+        let dir = self.data_dir.join("twin");
+        let here = self.me.clone();
+        let changed = move || {
+            if let Some(here) = here.upgrade() {
+                (here.changed)();
+            }
+        };
+        let twin = Self::named(
+            name.to_owned(),
+            &dir,
+            self.network,
+            self.vault.clone(),
+            self.preferences.clone(),
+            self.pty.clone(),
+            Arc::new(Yes),
+            changed,
+        )?;
+        twin.set_tabs(tabs);
+        twin.set_allowed(true).await?;
+        twin.read_list().await?;
+        self.read_list().await?;
+        twin.read_list().await?;
+        self.learn(twin.address().await?);
+        let id = twin.id();
+        *self.twin.lock() = Some(twin);
+        Ok(id)
     }
 
     fn me(&self) -> Option<Arc<Self>> {
@@ -268,13 +327,20 @@ impl Devices {
 
     /// The terminals other computers have open here now.
     pub fn visits(&self) -> Vec<Visit> {
-        self.visits.lock().iter().map(|open| open.visit.clone()).collect()
+        let mut visits: Vec<Visit> = self.visits.lock().iter().map(|open| open.visit.clone()).collect();
+        if let Some(twin) = self.twin.lock().as_ref() {
+            visits.extend(twin.visits());
+        }
+        visits
     }
 
     /// Ends a terminal another computer has open here.
     pub fn end_visit(&self, id: u64) {
         if let Some(open) = self.visits.lock().iter().find(|open| open.visit.id == id) {
             open.end.cancel();
+        }
+        if let Some(twin) = self.twin.lock().as_ref() {
+            twin.end_visit(id);
         }
     }
 

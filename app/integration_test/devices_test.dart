@@ -97,7 +97,7 @@ void main() {
     await settle(tester);
 
     step('the question');
-    core.prompts.add(const PromptRequest(987654, 'Terminal from Office Mac', api.PromptKindDto.device(name: 'Office Mac', os: 'macos')));
+    core.prompts.add(const PromptRequest(987654, 'Terminal from Office Mac', api.PromptKindDto.device(name: 'Office Mac', os: 'macos', tabs: false)));
     await waitFor(tester, find.text('Always allow'));
     expect(find.text('Allow once'), findsOneWidget);
     await settle(tester, 500);

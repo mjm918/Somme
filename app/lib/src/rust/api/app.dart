@@ -138,7 +138,7 @@ sealed class PromptKindDto with _$PromptKindDto {
 
   /// Another computer of the same account asks to open a terminal here.
   /// Reply `Accept` for this once, `Answers(["always"])` for good.
-  const factory PromptKindDto.device({required String name, required String os}) = PromptKindDto_Device;
+  const factory PromptKindDto.device({required String name, required String os, required bool tabs}) = PromptKindDto_Device;
 }
 
 @freezed

@@ -120,9 +120,11 @@ class _PromptSheetState extends State<_PromptSheet> {
                 'The key of this server changed. Someone may be between you and the server. Go on only if you know why it changed.',
                 'Trust the new key',
               ),
-      api.PromptKindDto_Device(:final name) => (
+      api.PromptKindDto_Device(:final name, :final tabs) => (
         LucideIcons300.monitorSmartphone,
-        '$name wants to open a terminal on this computer. It can run any command here, as you.',
+        tabs
+            ? '$name wants to see the terminals open on this computer and type in one. It can run any command here, as you.'
+            : '$name wants to open a terminal on this computer. It can run any command here, as you.',
         'Allow once',
       ),
     };

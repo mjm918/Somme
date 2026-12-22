@@ -42,7 +42,7 @@ class PaneNote {
 String _items(int count) => count == 1 ? '1 item' : '$count items';
 
 class TermController extends ChangeNotifier {
-  TermController(this.id, {required this.label, required this.local, this.hostId, this.deviceId, this.replay = false});
+  TermController(this.id, {required this.label, required this.local, this.hostId, this.deviceId, this.joinedTab, this.replay = false});
 
   final int id;
   final String label;
@@ -51,6 +51,11 @@ class TermController extends ChangeNotifier {
 
   /// The other computer of the user's this terminal runs on.
   final String? deviceId;
+
+  /// The terminal there it joined, by its number. Null when it has a shell
+  /// of its own. A joined one goes on there when it is closed here.
+  final int? joinedTab;
+  bool get joined => joinedTab != null;
 
   /// A recorded session being played back. Nothing can be typed into it.
   final bool replay;

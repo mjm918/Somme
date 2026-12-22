@@ -190,6 +190,7 @@ pub async fn start(test_dir: Option<String>) -> Result<StartInfo, ApiError> {
                 super::update::start(app);
                 super::voice::start(app);
                 super::settings::start(app);
+                app.services.devices.set_tabs(super::devices::open_tabs());
             }
             // The background service kept the database: take it over once
             // it lets go, so sync and the schedules start here then.

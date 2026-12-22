@@ -24,6 +24,16 @@ int termOpenSsh({required String hostId, required String label}) => RustLib.inst
 /// may ask its person first; the frame's status says how it goes.
 int termOpenDevice({required String deviceId, required String label}) => RustLib.instance.api.crateApiTerminalTermOpenDevice(deviceId: deviceId, label: label);
 
+/// Joins a terminal already open on another of the user's computers: both
+/// see the same screen and type into the same shell. Closing it here leaves
+/// it running there.
+int termOpenJoined({required String deviceId, required int tab, required String label}) =>
+    RustLib.instance.api.crateApiTerminalTermOpenJoined(deviceId: deviceId, tab: tab, label: label);
+
+/// The name the user gave a terminal's tab, or none: other computers list
+/// it by that.
+void termSetName({required int id, String? name}) => RustLib.instance.api.crateApiTerminalTermSetName(id: id, name: name);
+
 /// Plays back a recorded session from its log file.
 int termOpenReplay({required String label, required String file}) => RustLib.instance.api.crateApiTerminalTermOpenReplay(label: label, file: file);
 
@@ -65,6 +75,9 @@ void termRun({required int id, required String text}) => RustLib.instance.api.cr
 
 void termResize({required int id, required int columns, required int lines, required double cellWidth, required double cellHeight}) =>
     RustLib.instance.api.crateApiTerminalTermResize(id: id, columns: columns, lines: lines, cellWidth: cellWidth, cellHeight: cellHeight);
+
+/// Fits a terminal that shows on two computers to the window here.
+void termFitHere({required int id}) => RustLib.instance.api.crateApiTerminalTermFitHere(id: id);
 
 /// Removes finished blocks, or the scrollback of a classic screen.
 void termClear({required int id}) => RustLib.instance.api.crateApiTerminalTermClear(id: id);
@@ -427,6 +440,8 @@ class Frame {
   final String? home;
   final GitView? git;
   final String? repo;
+  final bool shared;
+  final String? sizedFor;
 
   const Frame({
     required this.generation,
@@ -459,6 +474,8 @@ class Frame {
     this.home,
     this.git,
     this.repo,
+    required this.shared,
+    this.sizedFor,
   });
 
   @override
@@ -492,7 +509,9 @@ class Frame {
       cwdShort.hashCode ^
       home.hashCode ^
       git.hashCode ^
-      repo.hashCode;
+      repo.hashCode ^
+      shared.hashCode ^
+      sizedFor.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -528,7 +547,9 @@ class Frame {
           cwdShort == other.cwdShort &&
           home == other.home &&
           git == other.git &&
-          repo == other.repo;
+          repo == other.repo &&
+          shared == other.shared &&
+          sizedFor == other.sizedFor;
 }
 
 class GitView {

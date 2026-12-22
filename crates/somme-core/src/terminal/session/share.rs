@@ -286,6 +286,15 @@ impl State {
         }
     }
 
+    /// Fits the screen to the window here, as typing in it would.
+    pub fn fit_here(&mut self) {
+        if self.is_joined() {
+            self.ask_size();
+        } else {
+            self.lead(None);
+        }
+    }
+
     /// Fits the screen to one window, and tells everyone.
     pub(super) fn follow(&mut self, who: Option<u64>) {
         let changed = self.leader != who;

@@ -879,14 +879,14 @@ return device(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String username,  String host)?  password,TResult Function( String keyLabel)?  passphrase,TResult Function( String name,  String instructions,  List<KeyboardPromptDto> prompts)?  keyboardInteractive,TResult Function( String host,  int port,  String keyType,  String fingerprint,  String? previousFingerprint)?  hostKey,TResult Function( String name,  String os)?  device,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String username,  String host)?  password,TResult Function( String keyLabel)?  passphrase,TResult Function( String name,  String instructions,  List<KeyboardPromptDto> prompts)?  keyboardInteractive,TResult Function( String host,  int port,  String keyType,  String fingerprint,  String? previousFingerprint)?  hostKey,TResult Function( String name,  String os,  bool tabs)?  device,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case PromptKindDto_Password() when password != null:
 return password(_that.username,_that.host);case PromptKindDto_Passphrase() when passphrase != null:
 return passphrase(_that.keyLabel);case PromptKindDto_KeyboardInteractive() when keyboardInteractive != null:
 return keyboardInteractive(_that.name,_that.instructions,_that.prompts);case PromptKindDto_HostKey() when hostKey != null:
 return hostKey(_that.host,_that.port,_that.keyType,_that.fingerprint,_that.previousFingerprint);case PromptKindDto_Device() when device != null:
-return device(_that.name,_that.os);case _:
+return device(_that.name,_that.os,_that.tabs);case _:
   return orElse();
 
 }
@@ -904,14 +904,14 @@ return device(_that.name,_that.os);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String username,  String host)  password,required TResult Function( String keyLabel)  passphrase,required TResult Function( String name,  String instructions,  List<KeyboardPromptDto> prompts)  keyboardInteractive,required TResult Function( String host,  int port,  String keyType,  String fingerprint,  String? previousFingerprint)  hostKey,required TResult Function( String name,  String os)  device,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String username,  String host)  password,required TResult Function( String keyLabel)  passphrase,required TResult Function( String name,  String instructions,  List<KeyboardPromptDto> prompts)  keyboardInteractive,required TResult Function( String host,  int port,  String keyType,  String fingerprint,  String? previousFingerprint)  hostKey,required TResult Function( String name,  String os,  bool tabs)  device,}) {final _that = this;
 switch (_that) {
 case PromptKindDto_Password():
 return password(_that.username,_that.host);case PromptKindDto_Passphrase():
 return passphrase(_that.keyLabel);case PromptKindDto_KeyboardInteractive():
 return keyboardInteractive(_that.name,_that.instructions,_that.prompts);case PromptKindDto_HostKey():
 return hostKey(_that.host,_that.port,_that.keyType,_that.fingerprint,_that.previousFingerprint);case PromptKindDto_Device():
-return device(_that.name,_that.os);}
+return device(_that.name,_that.os,_that.tabs);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -925,14 +925,14 @@ return device(_that.name,_that.os);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String username,  String host)?  password,TResult? Function( String keyLabel)?  passphrase,TResult? Function( String name,  String instructions,  List<KeyboardPromptDto> prompts)?  keyboardInteractive,TResult? Function( String host,  int port,  String keyType,  String fingerprint,  String? previousFingerprint)?  hostKey,TResult? Function( String name,  String os)?  device,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String username,  String host)?  password,TResult? Function( String keyLabel)?  passphrase,TResult? Function( String name,  String instructions,  List<KeyboardPromptDto> prompts)?  keyboardInteractive,TResult? Function( String host,  int port,  String keyType,  String fingerprint,  String? previousFingerprint)?  hostKey,TResult? Function( String name,  String os,  bool tabs)?  device,}) {final _that = this;
 switch (_that) {
 case PromptKindDto_Password() when password != null:
 return password(_that.username,_that.host);case PromptKindDto_Passphrase() when passphrase != null:
 return passphrase(_that.keyLabel);case PromptKindDto_KeyboardInteractive() when keyboardInteractive != null:
 return keyboardInteractive(_that.name,_that.instructions,_that.prompts);case PromptKindDto_HostKey() when hostKey != null:
 return hostKey(_that.host,_that.port,_that.keyType,_that.fingerprint,_that.previousFingerprint);case PromptKindDto_Device() when device != null:
-return device(_that.name,_that.os);case _:
+return device(_that.name,_that.os,_that.tabs);case _:
   return null;
 
 }
@@ -1228,11 +1228,12 @@ as String?,
 
 
 class PromptKindDto_Device extends PromptKindDto {
-  const PromptKindDto_Device({required this.name, required this.os}): super._();
+  const PromptKindDto_Device({required this.name, required this.os, required this.tabs}): super._();
   
 
  final  String name;
  final  String os;
+ final  bool tabs;
 
 /// Create a copy of PromptKindDto
 /// with the given fields replaced by the non-null parameter values.
@@ -1244,16 +1245,16 @@ $PromptKindDto_DeviceCopyWith<PromptKindDto_Device> get copyWith => _$PromptKind
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PromptKindDto_Device&&(identical(other.name, name) || other.name == name)&&(identical(other.os, os) || other.os == os));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is PromptKindDto_Device&&(identical(other.name, name) || other.name == name)&&(identical(other.os, os) || other.os == os)&&(identical(other.tabs, tabs) || other.tabs == tabs));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,name,os);
+int get hashCode => Object.hash(runtimeType,name,os,tabs);
 
 @override
 String toString() {
-  return 'PromptKindDto.device(name: $name, os: $os)';
+  return 'PromptKindDto.device(name: $name, os: $os, tabs: $tabs)';
 }
 
 
@@ -1264,7 +1265,7 @@ abstract mixin class $PromptKindDto_DeviceCopyWith<$Res> implements $PromptKindD
   factory $PromptKindDto_DeviceCopyWith(PromptKindDto_Device value, $Res Function(PromptKindDto_Device) _then) = _$PromptKindDto_DeviceCopyWithImpl;
 @useResult
 $Res call({
- String name, String os
+ String name, String os, bool tabs
 });
 
 
@@ -1281,11 +1282,12 @@ class _$PromptKindDto_DeviceCopyWithImpl<$Res>
 
 /// Create a copy of PromptKindDto
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? name = null,Object? os = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? name = null,Object? os = null,Object? tabs = null,}) {
   return _then(PromptKindDto_Device(
 name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,os: null == os ? _self.os : os // ignore: cast_nullable_to_non_nullable
-as String,
+as String,tabs: null == tabs ? _self.tabs : tabs // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 

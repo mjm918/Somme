@@ -167,6 +167,10 @@ impl Caller {
             Ok(device) => device,
             Err(no) => return self.last_word(Kind::Answer, &no).await,
         };
+        // Somme's own secrets are 32 letters. It goes into every mark sent.
+        if join.marks.is_empty() || join.marks.len() > 64 || !join.marks.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+            bail!("a bad secret for marks from {}", self.from);
+        }
         let here = self.devices.name.clone();
         let asked = share::Join {
             name: device.clone(),

@@ -109,6 +109,15 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
   TermPaintCache? _cache;
   int _cols = 0, _lines = 0;
 
+  /// The letters at the size set in Settings. Drawn smaller than that only
+  /// while the screen is sized for a bigger window on another computer.
+  TermMetrics? _whole;
+  bool _shrinks = false;
+  Timer? _shrinkTimer;
+
+  /// What the smaller letters were picked for: the grid and the room.
+  Object? _shrunkFor;
+
   /// Files are being dragged over the terminal.
   bool _dropOver = false;
   final _seen = <int>{};
@@ -265,6 +274,7 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
     _spaceTimer?.cancel();
     _awaitTimer?.cancel();
     _edgeTimer?.cancel();
+    _shrinkTimer?.cancel();
     // A terminal that closes lets go of the microphone.
     vo.voiceRelease(owner: id);
     _findInput.dispose();
@@ -1344,7 +1354,7 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
   (int, int, bool) _cell(Offset at, int rows, TermMetrics m) {
     final row = math.min(math.max(0, (at.dy / m.cellH).floor()), math.max(0, rows - 1));
     final x = at.dx / m.cellW;
-    final col = math.min(math.max(0, x.floor()), math.max(0, _cols - 1));
+    final col = math.min(math.max(0, x.floor()), math.max(0, (term.frame?.columns ?? _cols) - 1));
     return (row, col, x - x.floorToDouble() > .5);
   }
 
@@ -1993,13 +2003,69 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
   TermMetrics _metrics(BuildContext context) {
     final s = core.settings;
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final old = _cache?.metrics;
-    if (old == null || old.family != s.fontFamily || old.fontSize != s.fontSize || old.lineHeight != s.lineHeight || old.dpr != dpr) {
-      _cache?.dispose();
-      _cache = TermPaintCache(TermMetrics.measure(family: s.fontFamily, fontSize: s.fontSize, lineHeight: s.lineHeight, dpr: dpr));
-      _cols = 0;
+    final old = _whole;
+    if (old != null && old.family == s.fontFamily && old.fontSize == s.fontSize && old.lineHeight == s.lineHeight && old.dpr == dpr) return old;
+    final now = TermMetrics.measure(family: s.fontFamily, fontSize: s.fontSize, lineHeight: s.lineHeight, dpr: dpr);
+    _whole = now;
+    _shrunkFor = null;
+    _draw(now);
+    _cols = 0;
+    return now;
+  }
+
+  /// Draws letters of this size from now on.
+  void _draw(TermMetrics m) {
+    if (_cache?.metrics == m) return;
+    _cache?.dispose();
+    _cache = TermPaintCache(m);
+  }
+
+  /// The letters to draw the screen with, in a pane of this size. A terminal
+  /// shown on two computers has one size, that of the window in use. When it
+  /// does not fit this one, all of it shows here, smaller.
+  TermMetrics _drawn(rs.Frame? f, Size size, TermMetrics whole) {
+    final big = f != null && _cols > 0 && (f.shared || _shrinks) && (f.columns > _cols || (f.altScreen && f.lines > _lines));
+    if (!big) {
+      _shrinkTimer?.cancel();
+      _shrinkTimer = null;
+      _shrinks = false;
+      _shrunkFor = null;
+    } else if (!_shrinks) {
+      // Sized here, the screen follows a moment later. That is no reason to
+      // change the letters back and forth.
+      if (f.sizedFor != null) {
+        _shrinks = true;
+      } else {
+        _shrinkTimer ??= Timer(const Duration(milliseconds: 250), () {
+          _shrinkTimer = null;
+          if (mounted) setState(() => _shrinks = true);
+        });
+      }
     }
-    return _cache!.metrics;
+    if (!_shrinks || f == null) {
+      _draw(whole);
+      return whole;
+    }
+    final wide = math.max(1.0, size.width - 2 * _padX), high = math.max(1.0, size.height - 2 * _padY);
+    // Letters are measured once for a size, not for every frame.
+    final pickedFor = (whole, f.columns, f.altScreen ? f.lines : 0, wide, f.altScreen ? high : 0);
+    if (_shrunkFor == pickedFor) return _cache!.metrics;
+    _shrunkFor = pickedFor;
+    bool fits(TermMetrics m) => f.columns * m.cellW <= wide + .5 && (!f.altScreen || f.lines * m.cellH <= high + .5);
+    var part = math.min(1.0, wide / (f.columns * whole.cellW));
+    if (f.altScreen) part = math.min(part, high / (f.lines * whole.cellH));
+    // In small steps, so sizing a window does not lay out every letter anew
+    // for each pixel.
+    var font = math.max(2.0, (whole.fontSize * part * 4).floorToDouble() / 4);
+    final now = _cache!.metrics;
+    if (now.fontSize == font && now != whole && fits(now)) return now;
+    var m = TermMetrics.measure(family: whole.family, fontSize: font, lineHeight: whole.lineHeight, dpr: whole.dpr);
+    while (!fits(m) && font > 2) {
+      font -= .25;
+      m = TermMetrics.measure(family: whole.family, fontSize: font, lineHeight: whole.lineHeight, dpr: whole.dpr);
+    }
+    _draw(m);
+    return m;
   }
 
   /// Tells the core how many columns and lines fit.
@@ -2052,7 +2118,9 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
                 child: LayoutBuilder(
                   builder: (context, box) {
                     // The bar that names a pane takes its room from the grid.
-                    _fit(Size(box.maxWidth, box.maxHeight - (_paned ? _paneBarH : 0)), m);
+                    final room = Size(box.maxWidth, box.maxHeight - (_paned ? _paneBarH : 0));
+                    _fit(room, m);
+                    final drawn = _drawn(f, room, m);
                     return Column(
                       children: [
                         if (_paned) _PaneBar(tab: widget.tab!, term: term, pane: pane, active: widget.active),
@@ -2060,7 +2128,7 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
                           child: Stack(
                             children: [
                               Positioned.fill(
-                                child: Focus(focusNode: _focus, child: f == null ? const SizedBox.expand() : _body(f, pane, m)),
+                                child: Focus(focusNode: _focus, child: f == null ? const SizedBox.expand() : _body(f, pane, drawn)),
                               ),
                               if (f != null && _choices != null && _atPrompt)
                                 Positioned(
@@ -2104,6 +2172,15 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
                                     },
                                     onPick: _pickAct,
                                     onClose: _closePick,
+                                  ),
+                                ),
+                              if (f != null && !_finding)
+                                Positioned(
+                                  top: 8,
+                                  right: 10,
+                                  child: _SizedFor(
+                                    name: f.columns == _cols && f.lines == _lines ? null : f.sizedFor,
+                                    onTap: () => rs.termFitHere(id: id),
                                   ),
                                 ),
                               if (_finding)
@@ -3521,6 +3598,99 @@ class _StatusCover extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Says that the screen has the size of another computer's window, where
+/// someone types now. A click, or typing here, gives it the size of this one.
+/// After a moment it steps back, so what is under it can be read.
+class _SizedFor extends StatefulWidget {
+  const _SizedFor({required this.name, required this.onTap});
+  final String? name;
+  final VoidCallback onTap;
+
+  @override
+  State<_SizedFor> createState() => _SizedForState();
+}
+
+class _SizedForState extends State<_SizedFor> {
+  bool _quiet = false, _hover = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _wait();
+  }
+
+  @override
+  void didUpdateWidget(_SizedFor old) {
+    super.didUpdateWidget(old);
+    if (old.name != widget.name) _wait();
+  }
+
+  void _wait() {
+    _timer?.cancel();
+    _quiet = false;
+    if (widget.name == null) return;
+    _timer = Timer(const Duration(seconds: 4), () => setState(() => _quiet = true));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tk;
+    final name = widget.name;
+    return Swap(
+      duration: Motion.medium,
+      child: name == null
+          ? const SizedBox.shrink()
+          : MouseRegion(
+              onEnter: (_) => setState(() => _hover = true),
+              onExit: (_) => setState(() => _hover = false),
+              child: AnimatedOpacity(
+                opacity: _quiet && !_hover ? .4 : 1,
+                duration: Motion.medium,
+                curve: Motion.smooth,
+                child: Tooltip(
+                  message: 'It has the size of the window on $name. Click, or type here, to fit this one.',
+                  waitDuration: const Duration(milliseconds: 600),
+                  child: PopPanel(
+                    radius: 8,
+                    child: Pressable(
+                      onTap: widget.onTap,
+                      radius: 8,
+                      label: 'Fit this window',
+                      builder: (context, s) => Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(LucideIcons300.monitorSmartphone, size: 13, color: t.t2),
+                            const SizedBox(width: 7),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 180),
+                              child: Text(
+                                'Fits $name',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.small.copyWith(color: s.hovered ? t.tx : t.t2),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
     );
   }
 }

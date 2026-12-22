@@ -1175,8 +1175,10 @@ class _VisitRows extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 2),
                 child: SidebarRow(
                   icon: LucideIcons300.monitorSmartphone,
-                  label: '${visit.device} is in a terminal here',
-                  hint: 'It can run any command on this computer, as you. Click to end it.',
+                  label: visit.tab == null ? '${visit.device} is in a terminal here' : '${visit.device} is in a tab here',
+                  hint: visit.tab == null
+                      ? 'It can run any command on this computer, as you. Click to end it.'
+                      : 'It sees that tab and types in it, as you. Click to end that. The tab stays open.',
                   onTap: () => core.devices.endVisit(visit.id),
                   badge: Container(
                     width: 7,
@@ -2033,6 +2035,7 @@ class _TabChipState extends State<_TabChip> {
     final running = pane.blocks.where((block) => block.phase == rs.BlockPhase.running).lastOrNull?.command.trim();
     if (running != null && running.isNotEmpty) return running;
     if (tab.panes.length > 1) return '${tab.panes.length} terminals';
+    if (pane.joined) return pane.title;
     if (!pane.local) return 'Terminal';
     final title = frame?.title ?? '';
     // A shell's own title is mostly its folder, which the group shows.
@@ -2099,7 +2102,9 @@ class _TabChipState extends State<_TabChip> {
             child: ListenableBuilder(
               // A row in the list says what runs in its terminal, so it
               // follows the terminal too.
-              listenable: widget.vertical && tab is TermTab ? Listenable.merge([tab, ...(tab as TermTab).panes]) : tab,
+              listenable: widget.vertical && tab is TermTab
+                  ? Listenable.merge([tab, core.devices, ...(tab as TermTab).panes])
+                  : Listenable.merge([tab, core.devices]),
               builder: (context, _) {
                 final tab = this.tab;
                 final pane = tab is TermTab ? tab.pane : null;
@@ -2118,7 +2123,11 @@ class _TabChipState extends State<_TabChip> {
                         rs.StatusKind.closed => Icon(LucideIcons300.circleOff, size: 13, color: t.t3),
                         _ => switch (pane.hostId == null ? null : core.library.host(pane.hostId)) {
                           final host? => HostGlyph(host, size: 13, plain: onFill ? t.tx : t.t2),
-                          null => Icon(pane.local ? LucideIcons300.terminal : LucideIcons300.server, size: 13, color: onFill ? t.tx : t.t2),
+                          null => Icon(
+                            pane.joined ? LucideIcons300.monitorSmartphone : (pane.local ? LucideIcons300.terminal : LucideIcons300.server),
+                            size: 13,
+                            color: onFill ? t.tx : t.t2,
+                          ),
                         },
                       };
                 final style = widget.vertical
@@ -2168,6 +2177,15 @@ class _TabChipState extends State<_TabChip> {
                       Padding(
                         padding: const EdgeInsets.only(left: 4, right: 2),
                         child: Icon(LucideIcons300.pin, size: 11, color: t.t3),
+                      ),
+                    // Another of the user's computers sees this tab and types in it.
+                    if (tab is TermTab && core.devices.inTab(tab.panes) != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4, right: 2),
+                        child: Tooltip(
+                          message: '${core.devices.inTab(tab.panes)} is in this tab',
+                          child: Icon(LucideIcons300.monitorSmartphone, size: 12, color: t.accent),
+                        ),
                       ),
                     // A file in the tab has changes that are not saved yet.
                     if ((tab is EditorTab && tab.group.files.any((file) => file.dirty && !file.scratch)) || (tab is BoardTab && tab.dirty))

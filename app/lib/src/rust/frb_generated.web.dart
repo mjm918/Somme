@@ -722,6 +722,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<OpenEntry> dco_decode_list_open_entry(dynamic raw);
 
   @protected
+  List<OpenTabDto> dco_decode_list_open_tab_dto(dynamic raw);
+
+  @protected
   List<PastCommand> dco_decode_list_past_command(dynamic raw);
 
   @protected
@@ -849,6 +852,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   OpenEntry dco_decode_open_entry(dynamic raw);
+
+  @protected
+  OpenTabDto dco_decode_open_tab_dto(dynamic raw);
+
+  @protected
+  OpenTabsDto dco_decode_open_tabs_dto(dynamic raw);
 
   @protected
   int? dco_decode_opt_CastedPrimitive_i_64(dynamic raw);
@@ -1811,6 +1820,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<OpenEntry> sse_decode_list_open_entry(SseDeserializer deserializer);
 
   @protected
+  List<OpenTabDto> sse_decode_list_open_tab_dto(SseDeserializer deserializer);
+
+  @protected
   List<PastCommand> sse_decode_list_past_command(SseDeserializer deserializer);
 
   @protected
@@ -1938,6 +1950,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   OpenEntry sse_decode_open_entry(SseDeserializer deserializer);
+
+  @protected
+  OpenTabDto sse_decode_open_tab_dto(SseDeserializer deserializer);
+
+  @protected
+  OpenTabsDto sse_decode_open_tabs_dto(SseDeserializer deserializer);
 
   @protected
   int? sse_decode_opt_CastedPrimitive_i_64(SseDeserializer deserializer);
@@ -2900,6 +2918,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_open_entry(List<OpenEntry> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_open_tab_dto(List<OpenTabDto> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_past_command(List<PastCommand> self, SseSerializer serializer);
 
   @protected
@@ -3027,6 +3048,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_open_entry(OpenEntry self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_open_tab_dto(OpenTabDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_open_tabs_dto(OpenTabsDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_CastedPrimitive_i_64(int? self, SseSerializer serializer);

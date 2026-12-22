@@ -1051,6 +1051,35 @@ class Workspace extends ChangeNotifier {
     }
   }
 
+  /// Joins a terminal open on another of the user's computers, or shows the
+  /// tab that has it already.
+  TermTab? openJoined(String id, String name, int tab) {
+    for (final have in termTabs) {
+      for (final pane in have.panes) {
+        if (pane.deviceId != id || pane.joinedTab != tab) continue;
+        have.focus(pane);
+        show(have);
+        final status = pane.frame?.status;
+        if (status == term.StatusKind.closed || status == term.StatusKind.failed) term.termReconnect(id: pane.id);
+        return have;
+      }
+    }
+    try {
+      return _add(
+        TermController(
+          term.termOpenJoined(deviceId: id, tab: tab, label: name),
+          label: name,
+          local: false,
+          deviceId: id,
+          joinedTab: tab,
+        ),
+      );
+    } on Object catch (e) {
+      core.notes.show(sayError(e), bad: true);
+      return null;
+    }
+  }
+
   TermController _device(String id, String name) => TermController(
     term.termOpenDevice(deviceId: id, label: name),
     label: name,
@@ -1151,7 +1180,8 @@ class Workspace extends ChangeNotifier {
   }
 
   /// True when a terminal in the tab is still connected.
-  bool isRunning(WorkTab tab) => tab is TermTab && tab.panes.any((p) => p.frame?.status == term.StatusKind.connected);
+  /// Not for one joined from another computer: that goes on there.
+  bool isRunning(WorkTab tab) => tab is TermTab && tab.panes.any((p) => !p.joined && p.frame?.status == term.StatusKind.connected);
 
   /// True when files open in the tab have changes that are not saved.
   bool hasChanges(WorkTab tab) => switch (tab) {

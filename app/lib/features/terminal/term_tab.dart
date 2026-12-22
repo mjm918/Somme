@@ -272,6 +272,15 @@ class TermTab extends WorkTab {
   @override
   String get autoTitle => _pane.title;
 
+  /// The user's other computers list the tab by its name.
+  @override
+  void rename(String text) {
+    super.rename(text);
+    for (final pane in panes) {
+      rs.termSetName(id: pane.id, name: name);
+    }
+  }
+
   /// Every terminal, in reading order.
   List<TermController> get panes {
     final out = <TermController>[];
@@ -338,6 +347,7 @@ class TermTab extends WorkTab {
   void split(TermController made, Axis axis, {bool before = false}) {
     made.addListener(notifyListeners);
     made.mirrors = () => mirrors(made);
+    if (name != null) rs.termSetName(id: made.id, name: name);
     root = _split(root, _pane, made, axis, before);
     // The new pane goes beside the old one, so both must show.
     maximized = null;

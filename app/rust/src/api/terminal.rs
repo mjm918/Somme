@@ -388,6 +388,14 @@ pub fn term_resize(id: u64, columns: u32, lines: u32, cell_width: f32, cell_heig
     }
 }
 
+/// Fits a terminal that shows on two computers to the window here.
+#[frb(sync)]
+pub fn term_fit_here(id: u64) {
+    if let Some(session) = session(id) {
+        session.with(|state| state.fit_here());
+    }
+}
+
 /// Removes finished blocks, or the scrollback of a classic screen.
 #[frb(sync)]
 pub fn term_clear(id: u64) {

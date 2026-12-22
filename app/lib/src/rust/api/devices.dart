@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'app.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `dto`, `read`
+// These functions are ignored because they are not marked as `pub`: `dto`, `open_tabs`, `read`
 
 /// What is known now, without asking the account again.
 DevicesDto devicesNow() => RustLib.instance.api.crateApiDevicesDevicesNow();
@@ -18,6 +18,16 @@ Future<DevicesDto> devicesRefresh() => RustLib.instance.api.crateApiDevicesDevic
 
 /// Lets the user's other computers open terminals here, or stops that.
 Future<void> devicesAllow({required bool allow}) => RustLib.instance.api.crateApiDevicesDevicesAllow(allow: allow);
+
+/// The terminals open on another computer, to join one with
+/// `term_open_joined`. Without `ask`, nobody there is bothered: when they
+/// have to say yes first, the answer says so.
+Future<OpenTabsDto> devicesOpenTabs({required String id, required bool ask}) => RustLib.instance.api.crateApiDevicesDevicesOpenTabs(id: id, ask: ask);
+
+/// For tests only: this app plays another computer of the same account too,
+/// named `name`, over a link that never leaves this computer. Its open
+/// terminals are the ones in this app. Gives its id.
+Future<String> devicesTestTwin({required String name}) => RustLib.instance.api.crateApiDevicesDevicesTestTwin(name: name);
 
 /// Makes a computer ask again next time it opens a terminal here.
 void devicesForget({required String id}) => RustLib.instance.api.crateApiDevicesDevicesForget(id: id);
@@ -79,6 +89,54 @@ class DevicesDto {
           visits == other.visits;
 }
 
+/// A terminal open on another of the user's computers.
+class OpenTabDto {
+  final int id;
+
+  /// The name its tab was given there.
+  final String? name;
+
+  /// Its folder.
+  final String title;
+
+  /// What runs in it now.
+  final String? doing;
+
+  /// The server it is on, if it is on one.
+  final String? server;
+
+  const OpenTabDto({required this.id, this.name, required this.title, this.doing, this.server});
+
+  @override
+  int get hashCode => id.hashCode ^ name.hashCode ^ title.hashCode ^ doing.hashCode ^ server.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OpenTabDto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          title == other.title &&
+          doing == other.doing &&
+          server == other.server;
+}
+
+class OpenTabsDto {
+  /// The person there has to say yes first, and was not asked.
+  final bool asks;
+  final List<OpenTabDto> tabs;
+
+  const OpenTabsDto({required this.asks, required this.tabs});
+
+  @override
+  int get hashCode => asks.hashCode ^ tabs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is OpenTabsDto && runtimeType == other.runtimeType && asks == other.asks && tabs == other.tabs;
+}
+
 /// A terminal another computer has open here.
 class VisitDto {
   final int id;
@@ -87,12 +145,16 @@ class VisitDto {
   /// When it opened, in seconds since 1970.
   final int since;
 
-  const VisitDto({required this.id, required this.device, required this.since});
+  /// The terminal here that it joined. None when it opened its own.
+  final int? tab;
+
+  const VisitDto({required this.id, required this.device, required this.since, this.tab});
 
   @override
-  int get hashCode => id.hashCode ^ device.hashCode ^ since.hashCode;
+  int get hashCode => id.hashCode ^ device.hashCode ^ since.hashCode ^ tab.hashCode;
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || other is VisitDto && runtimeType == other.runtimeType && id == other.id && device == other.device && since == other.since;
+      identical(this, other) ||
+      other is VisitDto && runtimeType == other.runtimeType && id == other.id && device == other.device && since == other.since && tab == other.tab;
 }
