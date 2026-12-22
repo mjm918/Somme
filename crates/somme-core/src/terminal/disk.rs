@@ -491,8 +491,12 @@ mod tests {
         assert!(Disk::Local.upload(&project, home).is_err());
     }
 
+    // The stand-in server keeps its files here, and Windows has no modes.
+    #[cfg(unix)]
     #[test]
     fn a_pasted_picture_goes_where_the_shell_runs() {
+        use std::os::unix::fs::PermissionsExt as _;
+
         let (here, server) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let picture = here.path().join("pasted.jpg");
         std::fs::write(&picture, "a picture").unwrap();
@@ -509,12 +513,8 @@ mod tests {
             assert!(path.starts_with("/tmp") && path.ends_with("picture.jpg"), "{path:?}");
             let up = server.path().join(path.strip_prefix("/").unwrap());
             assert_eq!(std::fs::read_to_string(&up).unwrap(), "a picture");
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt as _;
-                let mode = std::fs::metadata(up.parent().unwrap()).unwrap().permissions().mode();
-                assert_eq!(mode & 0o777, 0o700, "only the user may look");
-            }
+            let mode = std::fs::metadata(up.parent().unwrap()).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "only the user may look");
         }
 
         // No /tmp there: the home folder.
