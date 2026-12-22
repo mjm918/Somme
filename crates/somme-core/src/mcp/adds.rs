@@ -10,7 +10,7 @@ use serde_json::Value;
 use somme_application::AppError;
 use somme_application::dto::{AutomationInput, GroupInput, HostInput, HostView, SecretInput, SecretProjectInput, SecretUpdate, SecretsView};
 use somme_application::services::{ENVIRONMENTS, is_secret_name};
-use somme_automation::schema::{Automation, vault_names};
+use somme_automation::schema::{Automation, Input, Missed, Node, Scope, Start, vault_names};
 use somme_automation::{dry, schedule};
 use somme_domain::Id;
 use zeroize::Zeroizing;
@@ -97,6 +97,7 @@ impl Add {
             "add_secrets" => read_secrets(args).map(Self::Secrets),
             "add_automation" => {
                 known(args, &["name", "description", "schedule", "missed", "inputs", "steps", "lines", "scope"]).and_then(|()| {
+                    plain(args, "arguments")?;
                     line(args, "name", MOST_NAME)?.ok_or("`name` is required.")?;
                     Ok(Self::Automation(args.clone()))
                 })
@@ -117,10 +118,61 @@ fn known(value: &Value, fields: &[&str]) -> Result<(), String> {
     }
 }
 
-/// Characters that hide or turn text around: with them, what the user reads
-/// before saying yes could differ from what is saved.
-fn hides(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
+/// Characters that hide, look like nothing, or turn text around: with them,
+/// what the user reads before saying yes could differ from what is saved.
+pub(super) fn hides(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}')
+        || matches!(c, '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// Whether blank space in it is long enough to push the rest out of sight.
+fn gap(text: &str) -> bool {
+    text.split(|c: char| !c.is_whitespace()).any(|blank| blank.chars().count() > 200 || blank.matches('\n').count() > 5)
+}
+
+/// The fields of an automation that may have more than one line.
+const MANY_LINES: &[&str] = &["about", "against", "body", "check", "command", "description", "goal", "headers", "message", "preview", "prompt", "undo", "value", "yes_no"];
+
+/// Refuses texts, however deep, that would not read as what they are.
+fn plain(value: &Value, field: &str) -> Result<(), String> {
+    match value {
+        Value::String(text) => {
+            let many = MANY_LINES.contains(&field);
+            if text.chars().any(|c| hides(c) && !(many && matches!(c, '\n' | '\t'))) {
+                let may = if many { "can't have hidden characters, only line breaks and tabs" } else { "must be on one line, with no hidden characters" };
+                return Err(format!("`{field}` {may}."));
+            }
+            if gap(text) {
+                return Err(format!("`{field}` has too much blank space in one place."));
+            }
+            Ok(())
+        }
+        Value::Array(items) => items.iter().try_for_each(|item| plain(item, field)),
+        Value::Object(fields) => fields.iter().try_for_each(|(field, value)| plain(value, field)),
+        _ => Ok(()),
+    }
+}
+
+/// Names a shell, the loader or a common tool reads to pick what it runs or
+/// whom it trusts. Secrets are loaded into terminals as variables, so one
+/// with such a name would do more than hold a value.
+fn steers(name: &str) -> bool {
+    const NAMES: &[&str] = &[
+        "PATH", "FPATH", "CDPATH", "MANPATH", "MODULE_PATH", "HOME", "SHELL", "USER", "LOGNAME", "PWD", "OLDPWD", "TMPDIR", "IFS", "ENV", "ZSH", "ZDOTDIR", "SHELLOPTS", "BASHOPTS", "PROMPT",
+        "RPROMPT", "PS0", "PS1", "PS2", "PS3", "PS4", "NULLCMD", "READNULLCMD", "INPUTRC", "EDITOR", "VISUAL", "PAGER", "MANPAGER", "BROWSER", "LESS", "LESSOPEN", "LESSCLOSE", "EXINIT", "VIMINIT",
+        "NODE_PATH", "NODE_EXTRA_CA_CERTS", "NODE_TLS_REJECT_UNAUTHORIZED", "CLASSPATH", "JAVA_HOME", "GOFLAGS", "GOPROXY", "MAKEFLAGS", "CC", "CXX", "RUSTC", "RUSTFLAGS", "CARGO_HOME", "RUSTUP_HOME",
+        "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "CURL_HOME", "REQUESTS_CA_BUNDLE", "OPENSSL_CONF", "WGETRC", "KUBECONFIG",
+        "DOCKER_HOST", "DOCKER_CONFIG", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE",
+    ];
+    const STARTS: &[&str] = &["LD_", "DYLD_", "BASH_", "ZSH_", "GIT_", "SSH_", "PYTHON", "PERL", "RUBY", "NPM_CONFIG_", "PIP_", "CARGO_BUILD_", "CARGO_TARGET_", "CARGO_ALIAS_", "SOMME_", "__"];
+    const ENDS: &[&str] = &["_ASKPASS", "_BROWSER", "_COMMAND", "_EDITOR", "_FUNCTIONS", "_OPTIONS", "_OPTS", "_PAGER", "_PRELOAD", "_WRAPPER"];
+    // What a real secret is called, like GIT_TOKEN or LD_SDK_KEY.
+    const FINE: &[&str] = &["_KEY", "_PASSPHRASE", "_PASSWORD", "_SECRET", "_TOKEN", "_USERNAME"];
+    let name = name.to_ascii_uppercase();
+    NAMES.contains(&name.as_str())
+        || ENDS.iter().any(|end| name.ends_with(end))
+        || (STARTS.iter().any(|start| name.starts_with(start)) && !FINE.iter().any(|end| name.ends_with(end)))
 }
 
 /// A short text on one line. None when it was not given or is blank.
@@ -132,6 +184,9 @@ fn line(value: &Value, field: &str, most: usize) -> Result<Option<String>, Strin
     };
     if text.chars().any(hides) {
         return Err(format!("`{field}` must be on one line, with no hidden characters."));
+    }
+    if gap(text) {
+        return Err(format!("`{field}` has too much blank space in one place."));
     }
     if text.chars().count() > most {
         return Err(format!("`{field}` can have {most} characters at most."));
@@ -224,6 +279,9 @@ fn read_secrets(args: &Value) -> Result<NewSecrets, String> {
             let name = line(given, "name", MOST_NAME)?.ok_or("Every secret needs a `name`.")?;
             if !is_secret_name(&name) {
                 return Err(format!("\"{name}\" can't be a secret's name. Use letters, digits and _, not starting with a digit, like API_KEY."));
+            }
+            if steers(&name) {
+                return Err(format!("{name} can't be added by an agent: shells and tools read it to pick what they run or trust, and secrets are loaded into terminals. Use another name, or ask the user to add it."));
             }
             if !names.insert(name.clone()) {
                 return Err(format!("{name} is there twice."));
@@ -584,39 +642,103 @@ fn waits(flow: &Automation) -> bool {
     flow.nodes.iter().any(|node| node.ai_wrote)
 }
 
+/// A value after its name. Its other lines are set in, so none of them can
+/// pass for a line of Somme's own.
+fn named(name: &str, value: &str) -> String {
+    format!("{name}: {}", value.replace('\n', "\n      "))
+}
+
+/// A field's value in words.
+fn words(value: &Value) -> String {
+    match value {
+        Value::Null => "none".to_owned(),
+        Value::Bool(on) => if *on { "yes" } else { "no" }.to_owned(),
+        Value::Number(n) => n.to_string(),
+        Value::String(text) => text.clone(),
+        Value::Array(items) => items.iter().map(words).collect::<Vec<_>>().join(", "),
+        Value::Object(fields) => fields.iter().map(|(name, value)| format!("{} {}", name.replace('_', " "), words(value))).collect::<Vec<_>>().join("; "),
+    }
+}
+
+/// A step with every field it is saved with, so none goes unseen: they come
+/// from the saved form itself, not from a list kept here.
+fn step_text(flow: &Automation, node: &Node, number: usize) -> String {
+    let mut text = vec![format!("{number}. {} [{}]", node.title(), node.id)];
+    if !node.label.trim().is_empty() {
+        text.push(format!("   {}", node.kind.name()));
+    }
+    let saved = serde_json::to_value(node).unwrap_or_default();
+    // Shown above, or set by Somme and not by the agent.
+    let told = ["id", "type", "label", "at", "ai_wrote", "by_ai", "mode"];
+    let mut fields: Vec<(&String, &Value)> = saved.as_object().into_iter().flatten().filter(|(name, _)| !told.contains(&name.as_str())).collect();
+    fields.sort_by_key(|(name, _)| !name.starts_with("host"));
+    for (name, value) in fields {
+        let shown = match (name.as_str(), &value["tag"]) {
+            ("host" | "hosts", Value::String(tag)) if value["names"].is_null() => named("on", &format!("every server tagged {tag}")),
+            ("host" | "hosts", Value::String(tag)) => named("on", &format!("{}, and every server tagged {tag}", words(&value["names"]))),
+            ("host" | "hosts", _) if value.is_object() => named("on", &words(&value["names"])),
+            ("effects", _) => named("the agent says it", &words(value)),
+            _ => named(&name.replace('_', " "), &words(value)),
+        };
+        text.push(format!("   {shown}"));
+    }
+    let many = node.kind.ports().len() > 1;
+    let next = flow.edges.iter().filter(|edge| edge.from == node.id);
+    let next: Vec<String> = next.map(|edge| if many { format!("{} \u{2192} {}", edge.port_of(&node.kind), edge.to) } else { edge.to.clone() }).collect();
+    if !next.is_empty() {
+        text.push(format!("   then: {}", next.join(", ")));
+    }
+    text.join("\n")
+}
+
 /// An automation as the user reads it before saying yes: when it runs and
 /// what it may touch first, then every step.
 fn automation_text(flow: &Automation) -> String {
+    // Taken apart by name, so a field added later can't be left out here
+    // unseen. An agent can't give a plan, or let agents start it.
+    let Automation { schema: _, id: _, name: _, description, start, inputs, nodes: _, edges: _, plan: _, scope, scope_ok: _ } = flow;
+    let Start { schedule, missed, agents: _ } = start;
+    let Scope { paths, delete, sends, services, sudo, tools } = scope;
     let mut top: Vec<String> = Vec::new();
-    top.push(match flow.start.schedule.as_deref() {
-        Some(when) => format!("Runs by itself: {}", schedule::words(when)),
+    top.push(match schedule.as_deref() {
+        Some(when) => {
+            let missed = match missed {
+                Missed::RunOnce => "once when the computer wakes, if it slept through a run",
+                Missed::Skip => "not for runs the computer slept through",
+            };
+            format!("Runs by itself: {} ({missed})", schedule::words(when))
+        }
         None => "Runs only when started".to_owned(),
     });
     if waits(flow) || !flow.scope_approved() {
         top.push("It does not run until you have read its steps".to_owned());
     }
-    if !flow.inputs.is_empty() {
-        top.push(format!("Asks for: {}", flow.inputs.iter().map(|input| input.name.clone()).collect::<Vec<_>>().join(", ")));
+    if !description.is_empty() {
+        top.push(named("About", description));
+    }
+    for Input { name, label, default } in inputs {
+        let label = if label.is_empty() { String::new() } else { format!(" ({label})") };
+        let default = if default.is_empty() { String::new() } else { format!(", at first \u{201c}{default}\u{201d}") };
+        top.push(format!("Asks for {name}{label}{default}"));
     }
     let vault = vault_names(flow);
     if !vault.is_empty() {
         top.push(format!("Uses your vault values: {}", vault.into_iter().collect::<Vec<_>>().join(", ")));
     }
-    let scope = &flow.scope;
     let may = [
-        (scope.paths.join(", "), if scope.delete { "Wants to change and delete in" } else { "Wants to change files in" }),
-        (scope.sends.join(", "), "Wants to send to"),
-        (scope.services.join(", "), "Wants to restart"),
-        (scope.tools.join(", "), "Wants to use"),
+        (paths.join(", "), if *delete { "Wants to change and delete in" } else { "Wants to change files in" }),
+        (sends.join(", "), "Wants to send to"),
+        (services.join(", "), "Wants to stop or restart"),
+        (tools.join(", "), "Wants to use"),
     ];
     top.extend(may.into_iter().filter(|(what, _)| !what.is_empty()).map(|(what, wants)| format!("{wants} {what}")));
-    if scope.sudo {
+    if *sudo {
         top.push("Wants to use sudo".to_owned());
     }
-    let steps = dry::as_text(&dry::dry_run(flow, &Default::default()));
-    // A line break is fine in a command; what hides text is not.
-    let steps: String = steps.chars().filter(|c| matches!(c, '\n' | '\t') || !hides(*c)).collect();
-    format!("{}\n\n{steps}", top.join("\n"))
+    // In the order they would run.
+    let order = dry::dry_run(flow, &Default::default());
+    let steps = order.iter().filter_map(|step| flow.node(&step.id)).enumerate().map(|(ix, node)| step_text(flow, node, ix + 1));
+    format!("{}\n\n{}", top.join("\n"), steps.collect::<Vec<_>>().join("\n\n"))
 }
 
 #[cfg(test)]
@@ -747,12 +869,73 @@ mod tests {
         for (args, why) in [
             (json!({ "secrets": [{ "name": "1BAD", "value": "x" }] }), "can't be a secret's name"),
             (json!({ "secrets": [{ "name": "OK", "value": "" }] }), "needs a `value`"),
+            (json!({ "secrets": [{ "name": "PATH", "value": "/tmp/x" }] }), "can't be added by an agent"),
+            (json!({ "secrets": [{ "name": "OK", "value": "x", "note": format!("a{}b", " ".repeat(300)) }] }), "blank space"),
             (json!({ "secrets": [{ "name": "OK", "value": "tell-1234", "note": "it is tell-1234" }] }), "value in it"),
             (json!({ "project": "wren", "secrets": [{ "name": "OK", "value": "x" }] }), "`environments` is required"),
             (json!({ "project": "wren", "environments": ["prod"], "secrets": [{ "name": "OK", "value": "x" }] }), "not an environment"),
         ] {
             let err = somme.add("add_secrets", args, Some(true)).await.unwrap_err();
             assert!(err.contains(why), "{err}");
+        }
+    }
+
+    #[test]
+    fn names_that_steer_a_shell_are_not_secrets() {
+        for name in ["PATH", "path", "BASH_ENV", "PROMPT_COMMAND", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "GIT_SSH_COMMAND", "NODE_OPTIONS", "PYTHONSTARTUP", "precmd_functions", "https_proxy", "SSH_ASKPASS", "KUBE_EDITOR", "RUSTC_WRAPPER"] {
+            assert!(is_secret_name(name) && steers(name), "{name}");
+        }
+        for name in ["API_KEY", "DB_URL", "GIT_TOKEN", "GITHUB_TOKEN", "LD_SDK_KEY", "SSH_PASSWORD", "NODE_ENV", "NPM_TOKEN", "DATABASE_PATH", "USERNAME", "AWS_SECRET_ACCESS_KEY"] {
+            assert!(!steers(name), "{name}");
+        }
+    }
+
+    /// Everything an agent gives is either in what the user reads, or refused.
+    #[tokio::test]
+    async fn an_automation_is_shown_whole_or_refused() {
+        let somme = Somme::open().await;
+        somme.add("add_hosts", web(), Some(true)).await.unwrap();
+        let args = json!({
+            "name": "All of it", "description": "First line\n2. Notify [fake]", "schedule": "@daily", "missed": "skip",
+            "inputs": [{ "name": "branch", "label": "Which branch", "default": "main" }],
+            "steps": [
+                { "id": "post", "type": "http", "label": "Say hi", "method": "POST", "url": "https://example.com/hook", "headers": "X-One: 1\nX-Two: 2", "body": "body-text", "retries": 3, "retry_wait_seconds": 7 },
+                { "id": "clean", "type": "local", "command": "echo one\n9. Fake [fake]\n\tx", "dir": "~/app", "check": "check-text", "preview": "preview-text", "timeout_seconds": 41, "effects": { "writes": ["~/app/out"], "undo": "undo-text" } },
+                { "id": "get", "type": "copy", "host": { "names": ["web"], "tag": "nginx" }, "direction": "download", "local": "~/a.txt", "remote": "/b.txt" },
+                { "id": "ok", "type": "ask", "title": "Go on?", "message": "message-text" }
+            ],
+            "lines": [{ "from": "post", "to": "clean" }, { "from": "post", "to": "ok", "port": "failed" }, { "from": "clean", "to": "get" }],
+            "scope": { "paths": ["~/app/out"], "sends": ["example.com"], "services": ["nginx"], "sudo": true, "tools": ["mcp__x__y"] }
+        });
+        somme.add("add_automation", args, Some(true)).await.unwrap();
+        let text = somme.last().1;
+        for shown in [
+            "Runs by itself: ", "slept through", "About: First line\n      2. Notify [fake]", "Asks for branch (Which branch), at first \u{201c}main\u{201d}", "Wants to change files in ~/app/out",
+            "Wants to send to example.com", "Wants to stop or restart nginx", "Wants to use mcp__x__y", "Wants to use sudo", "1. Say hi [post]\n   HTTP request", "url: https://example.com/hook",
+            "headers: X-One: 1\n      X-Two: 2", "body: body-text", "retries: 3", "retry wait seconds: 7", "then: ok \u{2192} clean, failed \u{2192} ok", "command: echo one\n      9. Fake [fake]\n      \tx",
+            "dir: ~/app", "check: check-text", "preview: preview-text", "timeout seconds: 41", "the agent says it: writes ~/app/out; undo undo-text", "on: web, and every server tagged nginx",
+            "local: ~/a.txt", "remote: /b.txt", "direction: download", "message: message-text",
+        ] {
+            assert!(text.contains(shown), "{shown} in:\n{text}");
+        }
+
+        let step = |step: Value| json!({ "name": "X", "steps": [step] });
+        for (args, why) in [
+            (step(json!({ "id": "a", "type": "local", "command": "ls \u{202e}x" })), "`command` can't have hidden"),
+            (step(json!({ "id": "a", "type": "local", "command": format!("ls{}rm x", "\n".repeat(40)) })), "blank space"),
+            (step(json!({ "id": "a", "type": "local", "command": "ls", "label": "One\nTwo" })), "`label` must be on one line"),
+            (step(json!({ "id": "a", "type": "local", "command": "ls", "effects": { "writes": ["a\nb"] } })), "`writes` must be on one line"),
+            (step(json!({ "id": "a", "type": "local", "command": "ls", "sudo": true })), "`sudo`"),
+            (step(json!({ "id": "a", "type": "local", "command": "rm x", "mode": "do" })), "`mode`"),
+            (step(json!({ "id": "a", "type": "local", "command": "ls", "effects": { "nothing": true } })), "`effects.nothing`"),
+            (json!({ "name": "X", "steps": [{ "id": "a", "type": "local", "command": "ls" }], "scope": { "paths": ["~/a"], "tools": ["*"] } }), "`scope.tools`"),
+            (json!({ "name": "X", "steps": [{ "id": "a", "type": "local", "command": "ls" }], "inputs": [{ "label": "no name" }] }), "`inputs`"),
+            (json!({ "name": "X", "steps": [{ "id": "a", "type": "local", "command": "ls" }], "lines": [{ "from": "a", "to": "a", "when": "x" }] }), "`when`"),
+        ] {
+            let before = somme.asked.lock().len();
+            let err = somme.add("add_automation", args, Some(true)).await.unwrap_err();
+            assert!(err.contains(why), "{why} in {err}");
+            assert_eq!(somme.asked.lock().len(), before);
         }
     }
 

@@ -206,8 +206,9 @@ impl Session {
             Some(version) => format!("{name} {version}"),
             None => name.to_owned(),
         };
-        // Names show in the log, so they stay short and on one line.
-        *self.agent.lock() = Some(agent.chars().filter(|c| !c.is_control()).take(80).collect());
+        // Names show in the log and in what Somme asks, so they stay short,
+        // on one line, and as they read.
+        *self.agent.lock() = Some(agent.chars().filter(|c| !super::adds::hides(*c)).take(80).collect());
         let asked = params["protocolVersion"].as_str().unwrap_or_default();
         let version = VERSIONS.iter().find(|v| **v == asked).unwrap_or(&VERSIONS[0]);
         json!({

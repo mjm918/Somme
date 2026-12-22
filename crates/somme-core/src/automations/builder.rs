@@ -319,6 +319,37 @@ pub fn apply(automation: &mut Automation, call: &ToolCall, facts: &Facts) -> App
     done.unwrap_or_else(|err| Applied::said(format!("Error: {err}")))
 }
 
+/// The first field in `given` that is not in `kept` as it was given.
+/// Reading drops what it does not know, and an agent must not think it saved
+/// something it did not, nor the user miss it.
+fn lost(given: &Value, kept: &Value) -> Option<String> {
+    let blank = |value: &Value| match value {
+        Value::Null | Value::Bool(false) => true,
+        Value::Number(n) => n.as_f64() == Some(0.0),
+        Value::String(text) => text.trim().is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(_) | Value::Bool(true) => false,
+    };
+    let same = match (given, kept) {
+        (Value::Object(fields), _) => {
+            return fields.iter().find_map(|(name, field)| lost(field, &kept[name]).map(|rest| if rest.is_empty() { name.clone() } else { format!("{name}.{rest}") }));
+        }
+        (Value::Array(given), Value::Array(kept)) if given.len() == kept.len() => return given.iter().zip(kept).find_map(|(given, kept)| lost(given, kept)),
+        (Value::String(given), Value::String(kept)) => given.trim() == kept.trim(),
+        (Value::Number(given), Value::Number(kept)) => given.as_f64() == kept.as_f64(),
+        _ => given == kept || (kept.is_null() && blank(given)),
+    };
+    if same { None } else { Some(String::new()) }
+}
+
+/// Refuses what an agent gave when some of it would be dropped or changed.
+fn all_kept(given: &Value, kept: &Value) -> Result<(), String> {
+    match lost(given, kept) {
+        None => Ok(()),
+        Some(field) => Err(format!("`{field}` can't be set like that here. Call format_guide to see the fields.")),
+    }
+}
+
 /// Makes a whole automation from what an agent gave over MCP: a name, a
 /// schedule and inputs, `steps`, and the `lines` between them. What it sets
 /// up is marked, so nothing of it runs until the user has read it.
@@ -339,12 +370,19 @@ pub fn build(args: &Value, facts: &Facts) -> Result<Automation, String> {
         if free_id(&flow, id) != id {
             return Err(format!("\"{id}\" can't be a step's id. Use small letters, digits and _, like \"check_disk\"."));
         }
-        add_node(&mut flow, &json!({ "node": step }), facts).map_err(|err| format!("Step \"{id}\": {err}"))?;
+        let wrong = |err: String| format!("Step \"{id}\": {err}");
+        add_node(&mut flow, &json!({ "node": step }), facts).map_err(wrong)?;
+        let mut given = step.clone();
+        // Somme places steps itself.
+        given.as_object_mut().map(|fields| fields.remove("at"));
+        all_kept(&given, &serde_json::to_value(flow.nodes.last()).unwrap_or_default()).map_err(wrong)?;
     }
     match args.get("lines") {
         None | Some(Value::Null) => {}
         Some(Value::Array(lines)) => {
             for line in lines {
+                let known = json!({ "from": line["from"], "to": line["to"], "port": line["port"] });
+                all_kept(line, &known).map_err(|err| format!("A line in `lines`: {err}"))?;
                 connect(&mut flow, line).map_err(|err| format!("A line in `lines`: {err}"))?;
             }
         }
@@ -353,6 +391,13 @@ pub fn build(args: &Value, facts: &Facts) -> Result<Automation, String> {
     if let Some(scope) = args.get("scope").filter(|scope| !scope.is_null()) {
         set_scope(&mut flow, scope)?;
     }
+    let mut given = args.clone();
+    given.as_object_mut().map(|fields| fields.retain(|name, _| !matches!(name.as_str(), "steps" | "lines")));
+    let start = &flow.start;
+    all_kept(
+        &given,
+        &json!({ "name": flow.name, "description": flow.description, "schedule": start.schedule, "missed": start.missed, "inputs": flow.inputs, "scope": flow.scope }),
+    )?;
     for node in &flow.nodes {
         let (NodeKind::Command { hosts, .. } | NodeKind::Copy { host: hosts, .. } | NodeKind::Agent { hosts, .. }) = &node.kind else { continue };
         if !hosts.ids.is_empty() {
