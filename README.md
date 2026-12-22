@@ -59,7 +59,7 @@
   <tr>
     <td width="50%" valign="top">
       <h3>🤖 Ready for AI agents</h3>
-      <p>Somme is an MCP server. Claude Code and other agents can run scripts on your saved servers, and every script is logged before it runs. Off until you turn it on.</p>
+      <p>Somme is an MCP server. Claude Code and other agents can run scripts on your saved servers, and every script is logged before it runs. They can add servers, secrets, automations and boards too, and Somme asks you first. Off until you turn it on.</p>
     </td>
     <td width="50%" valign="top">
       <h3>🎙️ Talk instead of type</h3>

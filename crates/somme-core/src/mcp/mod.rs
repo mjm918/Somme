@@ -4,6 +4,7 @@
 //! closed (see `service`). It is off until the user turns it on, and every
 //! script is written to the script log before it runs.
 
+mod adds;
 mod bridge;
 pub mod install;
 mod log;
@@ -20,6 +21,7 @@ use futures::StreamExt as _;
 use futures::channel::mpsc::{self, UnboundedSender};
 use parking_lot::Mutex;
 
+pub use adds::{BoardAsk, NewBoard};
 use log::{Record, ScriptLog};
 pub use log::{GuardNote, HostRef, Run, RunEnd};
 pub use server::explain;
@@ -52,8 +54,13 @@ const SHOWN: usize = 200;
 pub enum AgentEvent {
     Connections(usize),
     Record(Record),
-    /// The guard wants the user to allow a script first.
+    /// The guard wants the user to allow a script first, or an agent wants
+    /// to add something.
     Ask(GuardAsk),
+    /// An agent made a board, to be drawn in a new tab.
+    Board(BoardAsk),
+    /// An agent added a server, a secret or an automation.
+    Added,
 }
 
 /// What agents are doing, for the settings page.
@@ -83,8 +90,13 @@ pub enum Told {
     /// The settings were changed here: the background service could not
     /// be set up, so its switches went back.
     Settings,
-    /// The guard wants the user to allow a script first.
+    /// The guard wants the user to allow a script first, or an agent wants
+    /// to add something.
     Ask(GuardAsk),
+    /// An agent made a board, to be drawn in a new tab.
+    Board(BoardAsk),
+    /// An agent added a server, a secret or an automation.
+    Added,
 }
 
 struct Inner {
@@ -303,6 +315,8 @@ impl Agents {
     fn apply(&self, event: AgentEvent) {
         match event {
             AgentEvent::Ask(ask) => return (self.tell)(Told::Ask(ask)),
+            AgentEvent::Board(board) => return (self.tell)(Told::Board(board)),
+            AgentEvent::Added => return (self.tell)(Told::Added),
             AgentEvent::Connections(count) => {
                 let mut inner = self.inner.lock();
                 inner.state.connections = if inner.server.is_some() { count } else { 0 };

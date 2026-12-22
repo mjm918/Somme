@@ -69,7 +69,7 @@ pub struct SecretService {
 }
 
 /// A name a shell takes for a variable.
-fn is_name(name: &str) -> bool {
+pub fn is_secret_name(name: &str) -> bool {
     let mut chars = name.chars();
     matches!(chars.next(), Some(c) if c == '_' || c.is_ascii_alphabetic()) && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
 }
@@ -186,7 +186,7 @@ impl SecretService {
 
     pub async fn save(&self, input: SecretInput) -> AppResult<SecretView> {
         let name = input.name.trim().to_owned();
-        if !is_name(&name) {
+        if !is_secret_name(&name) {
             return Err(invalid("A name has letters, digits and _, and does not start with a digit, like API_KEY."));
         }
         let rows = self.rows().await?;
@@ -415,7 +415,7 @@ pub fn parse_env(text: &str) -> Vec<(String, Zeroizing<String>)> {
         let line = line.strip_prefix("export ").map_or(line, str::trim_start);
         let Some((name, raw)) = line.split_once('=') else { continue };
         let name = name.trim();
-        if !is_name(name) {
+        if !is_secret_name(name) {
             continue;
         }
         let raw = raw.trim();
@@ -472,7 +472,7 @@ mod tests {
 
     #[test]
     fn names_are_shell_names() {
-        assert!(is_name("API_KEY") && is_name("_x1"));
-        assert!(!is_name("1A") && !is_name("A-B") && !is_name(""));
+        assert!(is_secret_name("API_KEY") && is_secret_name("_x1"));
+        assert!(!is_secret_name("1A") && !is_secret_name("A-B") && !is_secret_name(""));
     }
 }

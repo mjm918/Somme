@@ -10,10 +10,10 @@ use futures::channel::oneshot;
 use parking_lot::Mutex;
 use somme_ai::guard::{self, Action, CheckedBy, Decision, Rule, RuleAction};
 use somme_core::ai::{self, GuardAsk};
-use somme_core::mcp::{Agents, GuardNote, Run, Told};
+use somme_core::mcp::{Agents, BoardAsk, GuardNote, Run, Told};
 use somme_core::APP_NAME;
 
-use super::app::ApiError;
+use super::app::{ApiError, AppEvent};
 use crate::frb_generated::StreamSink;
 use crate::state;
 
@@ -22,6 +22,8 @@ static SINK: Mutex<Option<StreamSink<AgentsEvent>>> = Mutex::new(None);
 /// Questions the guard waits on, by the number the app knows each by.
 static ASKS: Mutex<Option<HashMap<u64, oneshot::Sender<bool>>>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
+/// Boards agents made, waiting to be drawn, by a number too.
+static BOARDS: Mutex<Option<HashMap<u64, oneshot::Sender<Result<u32, String>>>>> = Mutex::new(None);
 /// What Always trusts, for questions about secrets, by the same number.
 static TRUST: Mutex<Option<HashMap<u64, (String, String)>>> = Mutex::new(None);
 
@@ -44,10 +46,22 @@ pub struct GuardAskDto {
     pub script: String,
     /// Why the guard asks.
     pub reason: String,
-    /// A step's own question, asked in place of "Allow this command?".
+    /// A step's own question, or an agent's that wants to add something,
+    /// asked in place of "Allow this command?".
     pub question: Option<String>,
     /// The secrets an agent asks for, when it asks for some.
     pub secrets: Option<SecretAskDto>,
+}
+
+/// A board an agent made. The app draws it in a new tab, then says so with
+/// `agent_board_drawn`.
+pub struct AgentBoardDto {
+    pub id: u64,
+    /// The agent's name.
+    pub who: String,
+    pub name: String,
+    /// The things on it, one JSON object a line, as `board_ai` gives them.
+    pub lines: String,
 }
 
 pub enum AgentsEvent {
@@ -56,6 +70,9 @@ pub enum AgentsEvent {
     /// The settings were changed by the core. Read them again.
     Settings,
     Ask(GuardAskDto),
+    Board(AgentBoardDto),
+    /// An agent added a server, a secret or an automation.
+    Added,
 }
 
 fn send(event: AgentsEvent) {
@@ -76,6 +93,24 @@ pub fn ask(ask: GuardAsk) {
     send(AgentsEvent::Ask(GuardAskDto { id, who: ask.who, host: ask.host, script: ask.script, reason: ask.reason, question: ask.question, secrets }));
 }
 
+/// Hands a board to the app to draw. Without a window there is none to draw
+/// it, and the agent is told so.
+fn draw(ask: BoardAsk) {
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let lines = ask.board.items.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
+    BOARDS.lock().get_or_insert_with(HashMap::new).insert(id, ask.answer);
+    send(AgentsEvent::Board(AgentBoardDto { id, who: ask.who, name: ask.board.name, lines }));
+}
+
+/// A board from an agent is drawn, with this many things, or why it is not.
+#[frb(sync)]
+pub fn agent_board_drawn(id: u64, things: u32, problem: Option<String>) {
+    let waiting = BOARDS.lock().as_mut().and_then(|boards| boards.remove(&id));
+    if let Some(answer) = waiting {
+        let _ = answer.send(problem.map_or(Ok(things), Err));
+    }
+}
+
 /// Starts the agents' side of the app. Called once, when the app starts.
 #[frb(ignore)]
 pub fn start(app: &state::App) {
@@ -83,6 +118,11 @@ pub fn start(app: &state::App) {
         Told::Changed => send(AgentsEvent::Changed),
         Told::Settings => send(AgentsEvent::Settings),
         Told::Ask(asked) => ask(asked),
+        Told::Board(board) => draw(board),
+        Told::Added => {
+            state::events().send(AppEvent::DataChanged);
+            send(AgentsEvent::Added);
+        }
     });
     *AGENTS.lock() = Some(agents);
 }

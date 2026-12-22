@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener, GlobalKey, Navi
 
 import '../features/agents/agents_model.dart';
 import '../features/automations/automations_model.dart';
+import '../features/board/board_model.dart';
 import '../features/board/board_tab.dart';
 import '../features/devices/devices_model.dart';
 import '../features/editor/editor_actions.dart';
@@ -676,6 +677,21 @@ class Workspace extends ChangeNotifier {
     if (path != null) await tab.save(auto: true);
     tabs.add(tab);
     active = tab;
+    notifyListeners();
+    saveOpenFiles();
+  }
+
+  /// Puts a board in a new tab behind the one in front. It is kept in the
+  /// app's own folder under [name] until it is saved somewhere.
+  Future<void> addBoard(Board board, String name) async {
+    final tab = BoardTab(board: board, path: await ed.editorScratchBoard(name: name));
+    if (!await tab.save(auto: true)) {
+      final path = tab.path!;
+      tab.dispose();
+      await ed.editorScratchDrop(path: path);
+      throw StateError('it could not be saved');
+    }
+    tabs.add(tab);
     notifyListeners();
     saveOpenFiles();
   }

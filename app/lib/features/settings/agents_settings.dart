@@ -61,7 +61,7 @@ class _AgentsSettingsState extends State<AgentsSettings> {
               'MCP server',
               first: true,
               note:
-                  'Let AI agents, like Claude Code, run scripts on your saved servers through MCP. They reach only servers whose key you already trust, with the passwords and keys saved in Somme. Every script is logged.',
+                  'Let AI agents, like Claude Code, run scripts on your saved servers through MCP. They reach only servers whose key you already trust, with the passwords and keys saved in Somme. Every script is logged. They can also add servers, secrets and automations, and Somme asks you each time. A board they draw opens in a new tab.',
               children: [
                 SettingRow(
                   title: 'Let agents run scripts',

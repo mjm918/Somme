@@ -57,9 +57,11 @@ class _AskSheetState extends State<_AskSheet> {
   Widget build(BuildContext context) {
     final t = context.tk;
     final ask = widget.ask;
-    var shown = ask.script.trim();
-    if (shown.characters.length > _shownScript) shown = '${shown.characters.take(_shownScript)}\n[…]';
     final question = ask.question;
+    var shown = ask.script.trim();
+    // What a question is about shows whole: it scrolls, and the end of it may
+    // be what the user would say no to.
+    if (question == null && shown.characters.length > _shownScript) shown = '${shown.characters.take(_shownScript)}\n[…]';
     final secrets = ask.secrets;
     final title = secrets != null ? '${ask.who} asks for ${secrets.names.join(', ')}' : question ?? 'Allow this command?';
     final said = secrets != null

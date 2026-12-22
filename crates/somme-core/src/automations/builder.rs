@@ -10,6 +10,8 @@ use somme_automation::{dry, layout, readonly, templates};
 
 /// Text kept from each snippet for the LLM.
 const SNIPPET_TEXT: usize = 400;
+/// The most steps an agent may give an automation at once.
+const MOST_STEPS: usize = 100;
 
 /// What the LLM may know about this Somme, read before a turn.
 #[derive(Clone, Debug, Default)]
@@ -88,6 +90,22 @@ Nothing runs until the user presses Run, and commands you write are marked until
 
 /// How steps are written, for the tool that adds them.
 pub fn steps_text(facts: &Facts) -> String {
+    format!("{}\n\n{RULES}\n{}", kinds_text(facts), vault_text(facts))
+}
+
+/// How an agent writes an automation for `add_automation` over MCP. The
+/// names of the user's vault values are not told.
+pub fn agent_guide(facts: &Facts) -> String {
+    let rules = RULES.replace("set a schedule with set_start", "give a `schedule`");
+    format!(
+        "`steps` is a list of steps. Each has an \"id\" you pick, in small letters, digits and _. \
+`lines` joins them: {{\"from\":\"check\",\"to\":\"tell\",\"port\":\"failed\"}}. `port` is which way out of `from`; without it, the first.\n\n\
+{}\n\n{rules}\nIf a step needs a secret, use {{{{vault.NAME}}}} and tell the user to add it under Vault values.",
+        kinds_text(facts)
+    )
+}
+
+fn kinds_text(facts: &Facts) -> String {
     let mut steps = STEPS.to_owned();
     if facts.decide {
         steps.push_str(DECIDE);
@@ -101,7 +119,7 @@ pub fn steps_text(facts: &Facts) -> String {
             steps.push_str(SCREEN);
         }
     }
-    format!("{steps}\n\n{RULES}\n{}", vault_text(facts))
+    steps
 }
 
 fn vault_text(facts: &Facts) -> String {
@@ -299,6 +317,61 @@ pub fn apply(automation: &mut Automation, call: &ToolCall, facts: &Facts) -> App
         other => Err(format!("There is no tool called {other}.")),
     };
     done.unwrap_or_else(|err| Applied::said(format!("Error: {err}")))
+}
+
+/// Makes a whole automation from what an agent gave over MCP: a name, a
+/// schedule and inputs, `steps`, and the `lines` between them. What it sets
+/// up is marked, so nothing of it runs until the user has read it.
+pub fn build(args: &Value, facts: &Facts) -> Result<Automation, String> {
+    let name = text(args, "name").ok_or("`name` is required.")?;
+    let steps = args.get("steps").and_then(Value::as_array).filter(|steps| !steps.is_empty()).ok_or("`steps` must be a list with at least one step.")?;
+    if steps.len() > MOST_STEPS {
+        return Err(format!("An automation can have {MOST_STEPS} steps at most."));
+    }
+    let mut flow = Automation::new(name);
+    set_start(&mut flow, args)?;
+    for (ix, step) in steps.iter().enumerate() {
+        let id = text(step, "id").ok_or(format!("Step {} needs an \"id\", like \"check_disk\".", ix + 1))?;
+        if flow.node(id).is_some() {
+            return Err(format!("Two steps have the id \"{id}\"."));
+        }
+        // Lines and values name steps by id, so it is kept as given or refused.
+        if free_id(&flow, id) != id {
+            return Err(format!("\"{id}\" can't be a step's id. Use small letters, digits and _, like \"check_disk\"."));
+        }
+        add_node(&mut flow, &json!({ "node": step }), facts).map_err(|err| format!("Step \"{id}\": {err}"))?;
+    }
+    match args.get("lines") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(lines)) => {
+            for line in lines {
+                connect(&mut flow, line).map_err(|err| format!("A line in `lines`: {err}"))?;
+            }
+        }
+        Some(_) => return Err("`lines` must be a list.".into()),
+    }
+    if let Some(scope) = args.get("scope").filter(|scope| !scope.is_null()) {
+        set_scope(&mut flow, scope)?;
+    }
+    for node in &flow.nodes {
+        let (NodeKind::Command { hosts, .. } | NodeKind::Copy { host: hosts, .. } | NodeKind::Agent { hosts, .. }) = &node.kind else { continue };
+        if !hosts.ids.is_empty() {
+            return Err(format!("Step \"{}\": name servers by `names` or `tag`, not `ids`.", node.id));
+        }
+        if let Some(unknown) = hosts.names.iter().find(|name| !facts.hosts.iter().any(|(label, _)| label.eq_ignore_ascii_case(name))) {
+            return Err(format!("Step \"{}\": no saved server is called \"{unknown}\". Call list_hosts to see them, or add it with add_hosts first.", node.id));
+        }
+    }
+    // What is left to the user, reading the steps and the scope, is not wrong.
+    let mut read = flow.clone();
+    read.scope_ok = read.scope.key();
+    read.nodes.iter_mut().for_each(|node| node.ai_wrote = false);
+    let wrong = problems(&read);
+    if !wrong.is_empty() {
+        return Err(wrong.join(" "));
+    }
+    layout::tidy(&mut flow);
+    Ok(flow)
 }
 
 fn text<'a>(args: &'a Value, key: &str) -> Option<&'a str> {

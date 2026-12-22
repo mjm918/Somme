@@ -23,9 +23,9 @@ pub enum BoardAiEvent {
 /// The request being answered, to stop it.
 static RUNNING: Mutex<Option<tokio::task::AbortHandle>> = Mutex::new(None);
 
-/// Asks the model picked for writing to draw on a board. `system` says how
-/// to answer; `prompt` is the request, with what it is about.
-pub fn board_ai(system: String, prompt: String, sink: StreamSink<BoardAiEvent>) {
+/// Asks the model picked for writing to draw on a board. `prompt` is the
+/// request, with what it is about.
+pub fn board_ai(prompt: String, sink: StreamSink<BoardAiEvent>) {
     let fail = |why: String| {
         let _ = sink.add(BoardAiEvent::Failed(why));
     };
@@ -52,7 +52,7 @@ pub fn board_ai(system: String, prompt: String, sink: StreamSink<BoardAiEvent>) 
             return;
         };
         let request = ChatRequest {
-            messages: vec![Message::system(system), Message::user(prompt)],
+            messages: vec![Message::system(somme_core::board_format::for_model()), Message::user(prompt)],
             max_tokens: Some(12_000),
             temperature: Some(0.5),
             ..Default::default()

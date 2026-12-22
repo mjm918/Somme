@@ -9,9 +9,13 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'agents.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agents`, `checked_by`, `guard_sentence`, `outcome`, `quoted`, `rules_dto`, `send`, `sentence`, `word`
+// These functions are ignored because they are not marked as `pub`: `agents`, `checked_by`, `draw`, `guard_sentence`, `outcome`, `quoted`, `rules_dto`, `send`, `sentence`, `word`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `ask`, `settings_changed`, `start`
+
+/// A board from an agent is drawn, with this many things, or why it is not.
+void agentBoardDrawn({required int id, required int things, String? problem}) =>
+    RustLib.instance.api.crateApiAgentsAgentBoardDrawn(id: id, things: things, problem: problem);
 
 /// Stops taking agents, as the app quits.
 void agentsStop() => RustLib.instance.api.crateApiAgentsAgentsStop();
@@ -48,6 +52,29 @@ List<GuardRuleDto> guardFlip({required int index}) => RustLib.instance.api.crate
 /// Checks a command against the rules as typed, as an agent's would be.
 Future<GuardVerdictDto> guardCheck({required String command, required String rules}) =>
     RustLib.instance.api.crateApiAgentsGuardCheck(command: command, rules: rules);
+
+/// A board an agent made. The app draws it in a new tab, then says so with
+/// `agent_board_drawn`.
+class AgentBoardDto {
+  final int id;
+
+  /// The agent's name.
+  final String who;
+  final String name;
+
+  /// The things on it, one JSON object a line, as `board_ai` gives them.
+  final String lines;
+
+  const AgentBoardDto({required this.id, required this.who, required this.name, required this.lines});
+
+  @override
+  int get hashCode => id.hashCode ^ who.hashCode ^ name.hashCode ^ lines.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AgentBoardDto && runtimeType == other.runtimeType && id == other.id && who == other.who && name == other.name && lines == other.lines;
+}
 
 /// One script an agent ran, or tried to.
 class AgentRunDto {
@@ -157,6 +184,10 @@ sealed class AgentsEvent with _$AgentsEvent {
   /// The settings were changed by the core. Read them again.
   const factory AgentsEvent.settings() = AgentsEvent_Settings;
   const factory AgentsEvent.ask(GuardAskDto field0) = AgentsEvent_Ask;
+  const factory AgentsEvent.board(AgentBoardDto field0) = AgentsEvent_Board;
+
+  /// An agent added a server, a secret or an automation.
+  const factory AgentsEvent.added() = AgentsEvent_Added;
 }
 
 class AgentsStateDto {
@@ -235,7 +266,8 @@ class GuardAskDto {
   /// Why the guard asks.
   final String reason;
 
-  /// A step's own question, asked in place of "Allow this command?".
+  /// A step's own question, or an agent's that wants to add something,
+  /// asked in place of "Allow this command?".
   final String? question;
 
   /// The secrets an agent asks for, when it asks for some.

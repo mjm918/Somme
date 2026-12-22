@@ -20,6 +20,7 @@ use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, Buf
 use tokio::task::JoinSet;
 
 use super::AgentEvent;
+use super::adds::{self, Add, BoardAsk};
 use super::log::{GuardNote, HostRef, Record, ScriptLog, kept};
 use crate::ai::{self, GuardAsk, Outcome, SecretAsk};
 use futures::channel::oneshot;
@@ -37,10 +38,13 @@ const MAX_MESSAGE: usize = 4 * 1024 * 1024;
 /// Output an agent gets back from each stream.
 const OUTPUT_LIMIT: usize = 256 * 1024;
 
-const LOCKED: &str = "Somme is locked. Ask the user to unlock it with their master password, then try again.";
+pub(super) const LOCKED: &str = "Somme is locked. Ask the user to unlock it with their master password, then try again.";
 const AGENTS_OFF: &str = "Agents are turned off in Somme. Ask the user to turn on Settings \u{2192} Agents \u{2192} Let agents run scripts.";
 /// Step output an agent gets back, at most.
 const STEP_OUTPUT: usize = 4000;
+/// How long the app may take to draw a board.
+const DRAWS_IN: Duration = Duration::from_secs(60);
+const NO_ONE_TO_DRAW: &str = "Somme is not open, so there is nowhere to show the board. Ask the user to open Somme, then try again.";
 const NO_ANSWER: &str = "The user's guard rules say to ask first, and the user did not answer in Somme within 5 minutes, so the script did not run. Ask the user, then try again.";
 const NO_ONE_TO_ASK: &str = "The user's guard rules say to ask first, and Somme is not open to ask them, so the script did not run. Ask the user to open Somme, then try again.";
 const NO_ONE_FOR_SECRETS: &str = "Somme asks the user before an agent gets secrets, and Somme is not open to ask them, so the script did not run. Ask the user to open Somme, then try again.";
@@ -508,6 +512,36 @@ impl Backend for Shared {
         };
         self.record(end);
         answer
+    }
+
+    async fn add(&self, agent: &str, what: Add) -> Result<String, String> {
+        self.agents_on()?;
+        // A board is no secret: it is drawn with the vault locked too.
+        if let Add::Board(board) = what {
+            let name = board.name.clone();
+            let (answer, answered) = oneshot::channel();
+            if self.events.unbounded_send(AgentEvent::Board(BoardAsk { who: agent.to_owned(), board, answer })).is_err() {
+                return Err(NO_ONE_TO_DRAW.to_owned());
+            }
+            return match tokio::time::timeout(DRAWS_IN, answered).await {
+                Ok(Ok(Ok(drawn))) => Ok(format!("Drew \"{name}\" in a new tab in Somme, with {drawn} things on it. The user can save it where they like.")),
+                Ok(Ok(Err(why))) => Err(why),
+                Ok(Err(_)) => Err(NO_ONE_TO_DRAW.to_owned()),
+                Err(_) => Err("Somme did not draw the board in time. Ask the user whether it is there before you try again.".to_owned()),
+            };
+        }
+        if !self.unlocked().await {
+            return Err(LOCKED.to_owned());
+        }
+        let added = adds::add(&self.services, agent, what, |ask| self.events.unbounded_send(AgentEvent::Ask(ask)).is_ok()).await;
+        // Also after a failure: some of it may be saved.
+        let _ = self.events.unbounded_send(AgentEvent::Added);
+        added
+    }
+
+    fn guide(&self, what: &str) -> Result<String, String> {
+        self.agents_on()?;
+        adds::guide(&self.services, what)
     }
 
     async fn automations(&self) -> Result<Vec<AutomationInfo>, String> {

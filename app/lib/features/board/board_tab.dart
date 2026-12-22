@@ -28,8 +28,15 @@ class BoardTab extends WorkTab {
   /// Whether it is kept in the app's own folder, not saved anywhere yet.
   bool get scratch => path != null && ed.editorIsScratch(path: path!);
 
+  /// Its file's name. None for one the app named itself, like `untitled-2`.
+  String? get _fileName {
+    if (path == null) return null;
+    final name = p.basenameWithoutExtension(path!);
+    return scratch && RegExp(r'^untitled-\d+$').hasMatch(name) ? null : name;
+  }
+
   @override
-  String get autoTitle => path == null || scratch ? 'Untitled board' : p.basenameWithoutExtension(path!);
+  String get autoTitle => _fileName ?? 'Untitled board';
 
   bool get dirty => board.dirty;
 
@@ -69,7 +76,7 @@ class BoardTab extends WorkTab {
     // Saved by hand, a board kept in the app's folder asks where it goes.
     if (where == null || askWhere || (wasScratch && !auto)) {
       final picked = await picker.getSaveLocation(
-        suggestedName: '${path == null || wasScratch ? 'Untitled' : p.basenameWithoutExtension(path!)}.$extension',
+        suggestedName: '${_fileName ?? 'Untitled'}.$extension',
         acceptedTypeGroups: const [
           picker.XTypeGroup(label: 'Boards', extensions: [extension]),
         ],

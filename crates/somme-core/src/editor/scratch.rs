@@ -40,6 +40,25 @@ pub fn create(dir: &Path) -> std::io::Result<PathBuf> {
     unreachable!("ran out of numbers")
 }
 
+/// Where a new scratch file called `name` can go: `name.ext`, or with a
+/// number when that is taken. Only what is safe in a file name stays of it.
+pub fn named(dir: &Path, name: &str, ext: &str) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let clean: String = name.chars().map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') { c } else { ' ' }).collect();
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let clean: String = clean.chars().take(60).collect();
+    let clean = if clean.trim().is_empty() { "board".to_owned() } else { clean.trim().to_owned() };
+    for n in 1.. {
+        let path = dir.join(if n == 1 { format!("{clean}.{ext}") } else { format!("{clean} {n}.{ext}") });
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => return Ok(path),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    unreachable!("ran out of numbers")
+}
+
 pub fn load_list(data_dir: &Path) -> Vec<OpenEntry> {
     std::fs::read_to_string(data_dir.join(LIST_FILE))
         .ok()
@@ -70,6 +89,18 @@ mod tests {
         assert!(!holds(dir, Path::new("/data/scratch/..")));
         assert!(!holds(dir, Path::new("/data/scratch")));
         assert!(!holds(dir, Path::new("/etc/passwd")));
+    }
+
+    #[test]
+    fn a_name_an_agent_gave_stays_in_the_folder() {
+        let data = tempfile::tempdir().unwrap();
+        let dir = dir(data.path());
+        let name = |name: &str| named(&dir, name, "board").unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(name("Release plan: 0.8"), "Release plan 0 8.board");
+        assert_eq!(name("Release plan 0 8"), "Release plan 0 8 2.board");
+        assert_eq!(name("../../settings"), "settings.board");
+        assert_eq!(name("///"), "board.board");
+        assert!(std::fs::read_dir(&dir).unwrap().all(|file| holds(&dir, &file.unwrap().path())));
     }
 
     #[test]

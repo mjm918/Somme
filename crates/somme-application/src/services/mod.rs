@@ -29,7 +29,7 @@ pub use keys::KeyService;
 pub use links::Links;
 pub use known_hosts::{KnownHostService, KnownHostsVerifier};
 pub use notes::NoteService;
-pub use secret_store::{ENVIRONMENTS, SecretService, parse_env};
+pub use secret_store::{ENVIRONMENTS, SecretService, is_secret_name, parse_env};
 pub use planner::ConnectionPlanner;
 pub use preferences::PreferenceService;
 pub use scripts::ScriptService;

@@ -3,6 +3,7 @@
 
 pub mod ai;
 pub mod automations;
+pub mod board_format;
 pub mod computer;
 pub mod credits;
 pub mod devices;

@@ -49,6 +49,10 @@ bool editorMixedEndings({required String text}) => RustLib.instance.api.crateApi
 Future<String> editorKeepEndings({required String original, required String edited}) =>
     RustLib.instance.api.crateApiEditorEditorKeepEndings(original: original, edited: edited);
 
+/// Makes an empty board file called `name`, or close to it, that is not
+/// saved anywhere yet.
+Future<String> editorScratchBoard({required String name}) => RustLib.instance.api.crateApiEditorEditorScratchBoard(name: name);
+
 /// Makes a new empty file that is not saved anywhere yet. It is kept in the
 /// app's own folder, so its text is still there after a restart.
 Future<String> editorScratchNew() => RustLib.instance.api.crateApiEditorEditorScratchNew();

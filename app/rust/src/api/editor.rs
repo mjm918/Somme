@@ -189,6 +189,16 @@ pub async fn editor_keep_endings(original: String, edited: String) -> String {
     run(async move { tokio::task::spawn_blocking(move || somme_core::editor::endings::keep(&original, &edited)).await.unwrap_or(fallback) }).await
 }
 
+/// Makes an empty board file called `name`, or close to it, that is not
+/// saved anywhere yet.
+pub async fn editor_scratch_board(name: String) -> Result<String, ApiError> {
+    let dir = scratch::dir(&state::app()?.services.data_dir);
+    run(async move { scratch::named(&dir, &name, "board") })
+        .await
+        .map(|path| path.to_string_lossy().into_owned())
+        .map_err(|err| ApiError::new("io", format!("Could not make a new board: {err}")))
+}
+
 /// Makes a new empty file that is not saved anywhere yet. It is kept in the
 /// app's own folder, so its text is still there after a restart.
 pub async fn editor_scratch_new() -> Result<String, ApiError> {

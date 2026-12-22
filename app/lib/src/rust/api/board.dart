@@ -8,9 +8,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'board.freezed.dart';
 
-/// Asks the model picked for writing to draw on a board. `system` says how
-/// to answer; `prompt` is the request, with what it is about.
-Stream<BoardAiEvent> boardAi({required String system, required String prompt}) => RustLib.instance.api.crateApiBoardBoardAi(system: system, prompt: prompt);
+/// Asks the model picked for writing to draw on a board. `prompt` is the
+/// request, with what it is about.
+Stream<BoardAiEvent> boardAi({required String prompt}) => RustLib.instance.api.crateApiBoardBoardAi(prompt: prompt);
 
 /// Stops the board request being answered.
 Future<void> boardAiStop() => RustLib.instance.api.crateApiBoardBoardAiStop();

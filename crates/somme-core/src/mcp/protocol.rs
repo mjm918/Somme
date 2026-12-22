@@ -1,6 +1,8 @@
 //! MCP messages: JSON-RPC in, answers out. Agents get `list_hosts` and
 //! `run_script`, and the automations the user lets them run:
-//! `list_automations`, `run_automation` and `automation_status`.
+//! `list_automations`, `run_automation` and `automation_status`. With
+//! `add_hosts`, `add_secrets`, `add_automation` and `add_board` they add to
+//! what the user has.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -8,6 +10,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::{Value, json};
+use somme_application::services::ENVIRONMENTS;
+
+use super::adds::{Add, MOST_HOSTS, MOST_ITEMS, MOST_SECRETS};
 
 /// Newest first. An agent asking for another one gets the newest.
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -22,7 +27,9 @@ Somme writes every script to a log the user can see. \
 list_automations shows the automations the user lets agents start; run_automation starts one and automation_status tells how it went. \
 list_secrets shows the names of secrets the user lets agents ask for. To use them, name them in run_script's `secrets`: \
 Somme asks the user, then sets them as environment variables for that script only. \
-Their values show as ‹NAME› in the output.";
+Their values show as ‹NAME› in the output. \
+add_hosts, add_secrets and add_automation save something new for the user, who is asked first. add_board draws a board in a new tab. \
+Nothing the user has can be changed or deleted. Call format_guide before add_automation or add_board.";
 
 /// The longest run_automation waits for a run to end.
 const MAX_WAIT: u64 = 10 * 60;
@@ -101,6 +108,16 @@ pub trait Backend: Send + Sync {
     /// The secrets the user lets agents ask for.
     async fn secrets(&self) -> Result<Vec<SecretInfo>, String> {
         Ok(Vec::new())
+    }
+
+    /// Adds something, once the user lets the agent. Says what was added.
+    async fn add(&self, _agent: &str, _what: Add) -> Result<String, String> {
+        Err("Nothing can be added here.".into())
+    }
+
+    /// How an automation or a board is written.
+    fn guide(&self, _what: &str) -> Result<String, String> {
+        Err("There is no guide here.".into())
     }
 
     /// The automations the user lets agents start.
@@ -210,7 +227,12 @@ impl Session {
             "list_automations" => Ok(tool_result(list_automations(backend).await)),
             "run_automation" => Ok(tool_result(self.run_automation(backend, args).await)),
             "automation_status" => Ok(tool_result(automation_status(backend, args).await)),
-            other => Err((-32602, format!("Unknown tool: {other}"))),
+            "format_guide" => Ok(tool_result(backend.guide(args["what"].as_str().unwrap_or_default()))),
+            other => match Add::read(other, args) {
+                Some(Ok(what)) => Ok(tool_result(backend.add(&self.agent(), what).await)),
+                Some(Err(wrong)) => Ok(tool_result(Err(wrong))),
+                None => Err((-32602, format!("Unknown tool: {other}"))),
+            },
         }
     }
 
@@ -468,6 +490,149 @@ fn tools() -> Value {
                 "additionalProperties": false
             },
             "annotations": { "readOnlyHint": true, "openWorldHint": false }
+        },
+        {
+            "name": "add_hosts",
+            "title": "Add servers",
+            "description": "Saves new SSH servers in Somme. Somme shows them to the user first, who allows or denies them. A name or login that is saved already is refused. Before run_script works on a new server, the user connects to it once and checks its host key.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "hosts": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": MOST_HOSTS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": { "type": "string", "description": "What the user calls it, like web-1." },
+                                "address": { "type": "string", "description": "Its host name or IP address." },
+                                "port": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 22 },
+                                "user": { "type": "string", "description": "The user name to log in with." },
+                                "password": { "type": "string", "description": "Kept locked with the user's master password. Leave it out when a key is used, or when you don't have it: the user can type it in." },
+                                "key": { "type": "string", "description": "The name of an SSH key the user has in Somme." },
+                                "group": { "type": "string", "description": "The group to show it in. Made when it is not there." },
+                                "tags": { "type": "array", "items": { "type": "string" } },
+                                "jump_host": { "type": "string", "description": "The name of a saved server to connect through." }
+                            },
+                            "required": ["name", "address"],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": ["hosts"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
+        },
+        {
+            "name": "add_secrets",
+            "title": "Add secrets",
+            "description": "Saves new secrets, like API keys, in Somme's Secrets, locked with the user's master password. Somme shows the user their names first, never the values. One that is there already is refused, not changed. Give them all in one call, so the user is asked once.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "The project they are for. Made when it is not there. Leave it out to keep them Everywhere, for every project." },
+                    "environments": { "type": "array", "items": { "type": "string", "enum": ENVIRONMENTS }, "description": "The project's environments they are for. Required with `project`." },
+                    "agents_may_ask": { "type": "boolean", "default": false, "description": "Let agents ask for these in run_script later. The user is asked each time." },
+                    "secrets": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": MOST_SECRETS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": { "type": "string", "description": "Letters, digits and _, like API_KEY." },
+                                "value": { "type": "string" },
+                                "note": { "type": "string", "description": "What it is for. Never the value." }
+                            },
+                            "required": ["name", "value"],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": ["secrets"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
+        },
+        {
+            "name": "add_automation",
+            "title": "Add an automation",
+            "description": "Saves a new automation (a workflow of steps) in Somme. Call format_guide with \"automation\" first, for how steps are written. Somme shows it to the user first. Steps that run, change or send something wait until the user has read them in Somme.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "description": { "type": "string", "description": "What it does, in a sentence." },
+                    "steps": { "type": "array", "minItems": 1, "items": { "type": "object" }, "description": "The steps, as format_guide says." },
+                    "lines": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "from": { "type": "string" },
+                                "to": { "type": "string" },
+                                "port": { "type": "string", "description": "Which way out of `from`. Without it, the first." }
+                            },
+                            "required": ["from", "to"]
+                        },
+                        "description": "Which step follows which, by their ids."
+                    },
+                    "schedule": { "type": "string", "description": "Cron, like \"0 9 * * 1-5\", or @hourly or @daily. Leave it out to run only when started." },
+                    "missed": { "type": "string", "enum": ["run_once", "skip"], "description": "A run the computer slept through: run it once on waking, or skip it." },
+                    "inputs": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": { "name": { "type": "string" }, "default": { "type": "string" }, "label": { "type": "string" } },
+                            "required": ["name"]
+                        },
+                        "description": "Values asked for at each run, used as {{input.<name>}}."
+                    },
+                    "scope": {
+                        "type": "object",
+                        "properties": {
+                            "paths": { "type": "array", "items": { "type": "string" }, "description": "Globs it may write or delete in, as narrow as can be." },
+                            "delete": { "type": "boolean" },
+                            "sends": { "type": "array", "items": { "type": "string" }, "description": "Hosts it sends data to." },
+                            "services": { "type": "array", "items": { "type": "string" }, "description": "Services it may stop, start or restart." },
+                            "sudo": { "type": "boolean" }
+                        },
+                        "description": "What it may change. The user approves it in Somme."
+                    }
+                },
+                "required": ["name", "steps"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
+        },
+        {
+            "name": "add_board",
+            "title": "Draw a board",
+            "description": "Draws a new board in a tab in Somme: notes, flowcharts, mind maps, tables, charts, slides or wireframes. Call format_guide with \"board\" first, for how things are written. Somme must be open.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "The board's name, on its tab." },
+                    "items": { "type": "array", "minItems": 1, "maxItems": MOST_ITEMS, "items": { "type": "object" }, "description": "The things on it, as format_guide says." }
+                },
+                "required": ["name", "items"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false }
+        },
+        {
+            "name": "format_guide",
+            "title": "How to write an automation or a board",
+            "description": "Tells how to write the steps of add_automation, or the items of add_board.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "what": { "type": "string", "enum": ["automation", "board"] } },
+                "required": ["what"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false }
         }
     ])
 }
@@ -562,7 +727,13 @@ mod tests {
 
         let list = session.handle(&fake, json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" })).await.unwrap();
         let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["list_hosts", "run_script", "list_secrets", "list_automations", "run_automation", "automation_status"]);
+        assert_eq!(
+            names,
+            [
+                "list_hosts", "run_script", "list_secrets", "list_automations", "run_automation", "automation_status",
+                "add_hosts", "add_secrets", "add_automation", "add_board", "format_guide"
+            ]
+        );
     }
 
     #[tokio::test]
