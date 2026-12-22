@@ -16,6 +16,9 @@
 //! 1. The other computer is on that list, and its seal opens here.
 //! 2. "Let my other computers open terminals here" is on, here. It starts off.
 //! 3. The person here said yes to that computer, this once or for good.
+//!
+//! The same three hold for seeing which terminals are open here, and for
+//! joining one of them.
 
 mod dial;
 mod files;
@@ -24,8 +27,8 @@ pub mod wire;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Weak};
-use std::time::Duration;
+use std::sync::{Arc, OnceLock, Weak};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use iroh::endpoint::presets;
@@ -36,6 +39,10 @@ use somme_application::ports::{OutputSink, Prompter, PtyGateway};
 use somme_application::services::{PreferenceService, VaultService};
 use somme_domain::Sealed;
 use tokio_util::sync::CancellationToken;
+
+use crate::terminal::session::Session;
+pub use dial::OpenThere;
+pub use wire::Tab;
 
 /// The synced preference that lists the account's computers.
 const LIST: &str = "devices";
@@ -73,6 +80,8 @@ pub struct Visit {
     pub id: u64,
     pub device: String,
     pub since: i64,
+    /// The terminal here it joined. None when it opened one of its own.
+    pub tab: Option<u64>,
 }
 
 struct OpenVisit {
@@ -100,6 +109,9 @@ pub enum Network {
     Loopback,
 }
 
+/// The terminals open in this app, by number.
+pub type OpenTabs = Box<dyn Fn() -> Vec<(u64, Session)> + Send + Sync>;
+
 pub struct Devices {
     me: Weak<Devices>,
     data_dir: PathBuf,
@@ -116,6 +128,10 @@ pub struct Devices {
     local: Mutex<Local>,
     visits: Mutex<Vec<OpenVisit>>,
     next_visit: Mutex<u64>,
+    /// What others may join. Set once, by the app that has them.
+    tabs: OnceLock<OpenTabs>,
+    /// Computers shown the open terminals with a yes for one time, and when.
+    once: Mutex<HashMap<String, Instant>>,
     /// Where computers are, when told rather than looked up (tests).
     addresses: Mutex<HashMap<EndpointId, EndpointAddr>>,
 }
@@ -152,12 +168,38 @@ impl Devices {
             local: Mutex::new(local),
             visits: Mutex::new(Vec::new()),
             next_visit: Mutex::new(0),
+            tabs: OnceLock::new(),
+            once: Mutex::new(HashMap::new()),
             addresses: Mutex::new(HashMap::new()),
         }))
     }
 
     fn me(&self) -> Option<Arc<Self>> {
         self.me.upgrade()
+    }
+
+    /// Says where the terminals others may join are.
+    pub fn set_tabs(&self, tabs: OpenTabs) {
+        let _ = self.tabs.set(tabs);
+    }
+
+    /// The terminals open here, oldest first.
+    fn tabs(&self) -> Vec<(u64, Session)> {
+        let mut tabs = self.tabs.get().map(|tabs| tabs()).unwrap_or_default();
+        tabs.sort_by_key(|(id, _)| *id);
+        tabs
+    }
+
+    /// Notes a yes for one time to a computer that asked what is open.
+    fn allow_once(&self, id: &str) {
+        self.once.lock().insert(id.to_owned(), Instant::now());
+    }
+
+    /// Whether a yes for one time still holds. `used` takes it back.
+    fn once(&self, id: &str, used: bool) -> bool {
+        let mut once = self.once.lock();
+        once.retain(|_, since| since.elapsed() < ONCE_TIME);
+        if used { once.remove(id).is_some() } else { once.contains_key(id) }
     }
 
     /// This computer's id, as the others know it.
@@ -189,6 +231,7 @@ impl Devices {
         if allow {
             self.endpoint().await?;
         } else {
+            self.once.lock().clear();
             for visit in self.visits() {
                 self.end_visit(visit.id);
             }
@@ -217,6 +260,7 @@ impl Devices {
 
     /// Makes a computer ask again next time.
     pub fn forget(&self, id: &str) -> Result<()> {
+        self.once.lock().remove(id);
         self.edit_local(|local| local.approved.retain(|known| known != id))?;
         (self.changed)();
         Ok(())
@@ -374,8 +418,13 @@ impl Devices {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub fn approve_for_test(&self, id: &str) {
+        self.approve(id).unwrap();
+    }
+
     /// Writes down a terminal another computer opened here.
-    fn visit_started(&self, device: &str) -> (u64, CancellationToken) {
+    fn visit_started(&self, device: &str, tab: Option<u64>) -> (u64, CancellationToken) {
         let id = {
             let mut next = self.next_visit.lock();
             *next += 1;
@@ -387,6 +436,7 @@ impl Devices {
                 id,
                 device: device.to_owned(),
                 since: now(),
+                tab,
             },
             end: end.clone(),
         });
@@ -402,6 +452,10 @@ impl Devices {
 
 /// How long one try to reach another computer may take.
 const DIAL_TIME: Duration = Duration::from_secs(25);
+
+/// How long a yes for one time holds, from seeing the list to picking a
+/// terminal from it.
+const ONCE_TIME: Duration = Duration::from_secs(600);
 
 /// The most terminals other computers may have open here at once.
 const MOST_VISITS: usize = 8;
@@ -483,4 +537,4 @@ impl OutputSink for Waiting {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

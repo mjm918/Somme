@@ -93,7 +93,7 @@ pub enum PromptKindDto {
     HostKey { host: String, port: u16, key_type: String, fingerprint: String, previous_fingerprint: Option<String> },
     /// Another computer of the same account asks to open a terminal here.
     /// Reply `Accept` for this once, `Answers(["always"])` for good.
-    Device { name: String, os: String },
+    Device { name: String, os: String, tabs: bool },
 }
 
 impl From<PromptKind> for PromptKindDto {
@@ -109,7 +109,7 @@ impl From<PromptKind> for PromptKindDto {
             PromptKind::HostKey { host, port, key_type, fingerprint, previous_fingerprint } => {
                 Self::HostKey { host, port, key_type, fingerprint, previous_fingerprint }
             }
-            PromptKind::Device { name, os } => Self::Device { name, os },
+            PromptKind::Device { name, os, tabs } => Self::Device { name, os, tabs },
         }
     }
 }

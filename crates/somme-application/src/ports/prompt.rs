@@ -33,6 +33,8 @@ pub enum PromptKind {
     Device {
         name: String,
         os: String,
+        /// It wants the terminals open here, not a new one.
+        tabs: bool,
     },
 }
 

@@ -3,6 +3,8 @@
 //! Nothing here draws. The screen is told when something changed, then asks
 //! for a frame (`terminal::frame`) and the rows it needs.
 
+pub mod share;
+
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -35,6 +37,8 @@ use crate::terminal::log::{self, SessionLog};
 use crate::terminal::marks::{Mark, MarkScanner, Piece};
 use crate::terminal::mask::{self, Masker};
 use crate::terminal::mouse::{self, ReportButton, ReportKind};
+use crate::terminal::snapshot::Unfinished;
+use share::Guest;
 
 /// How long a new terminal waits for the shell hooks before showing a classic screen.
 pub const HOOKS_WAIT: Duration = Duration::from_secs(3);
@@ -54,6 +58,15 @@ impl Default for GridSize {
             lines: 24,
             cell_width: 8.,
             cell_height: 17.,
+        }
+    }
+}
+
+impl GridSize {
+    fn term_size(self) -> TermSize {
+        TermSize {
+            cols: self.columns as u16,
+            rows: self.lines as u16,
         }
     }
 }
@@ -86,8 +99,9 @@ impl EventListener for Listener {
 pub enum SessionTarget {
     Local,
     Ssh { host_id: Id, label: String },
-    /// A shell on another of the user's computers, by its id.
-    Device { id: String, label: String },
+    /// A shell on another of the user's computers, by its id. With `tab`, the
+    /// one already open there in that tab; else a new one.
+    Device { id: String, label: String, tab: Option<u64> },
     /// A recorded session played back from its log file. Nothing is sent anywhere.
     Replay { label: String, file: String },
 }
@@ -254,6 +268,8 @@ pub enum LoadError {
     NoHooks,
     #[error("A command is running. Load secrets at the prompt.")]
     Busy,
+    #[error("This tab runs on your other computer. Load secrets into it there.")]
+    Elsewhere,
 }
 
 /// The part of a session that changes, behind one lock.
@@ -269,13 +285,33 @@ pub struct State {
     pub status: Status,
     pub started_at: Instant,
     title: Option<String>,
+    /// The block whose command set that title.
+    title_by: Option<u64>,
+    /// The name the user gave its tab, for other computers to see.
+    pub name: Option<String>,
     /// The folder the system last said a local shell is in, and when. For
     /// shells that never say it themselves, as cmd.exe and PowerShell.
     dir_seen: Mutex<Option<(Instant, Option<PathBuf>)>>,
     term: Term<Listener>,
     parser: Processor,
     listener: Listener,
+    /// What the emulator holds back, for a computer that joins meanwhile.
+    unfinished: Unfinished,
+    /// The size of the screen. Other than `view` only while another computer
+    /// shows this terminal too.
     size: GridSize,
+    /// What fits the window here.
+    view: GridSize,
+    /// Computers that joined, and the one whose window gives the size. None:
+    /// the window here does.
+    guests: Vec<Guest>,
+    next_guest: u64,
+    leader: Option<u64>,
+    here_name: String,
+    /// The other computer whose window the size fits, if it isn't this one's.
+    pub sized_for: Option<String>,
+    /// The other computer says which size this screen has.
+    led: bool,
     io: Option<io_mpsc::UnboundedSender<Io>>,
     session_id: Option<Id>,
     log: Option<SessionLog>,
@@ -355,17 +391,20 @@ impl Session {
         let (scrollback, log_sessions, command_blocks) =
             settings.read(|s| (s.scrollback_lines, s.log_sessions, s.command_blocks));
         let replay = matches!(target, SessionTarget::Replay { .. });
+        let joins = matches!(target, SessionTarget::Device { tab: Some(_), .. });
         let config = TermConfig {
             // Keep the whole recording, up to the emulator's limit.
             scrolling_history: if replay { 100_000 } else { scrollback },
             ..TermConfig::default()
         };
-        let log = (log_sessions && !replay)
+        // A joined tab is written down where it runs.
+        let log = (log_sessions && !replay && !joins)
             .then(|| SessionLog::create(&services.data_dir, &target))
             .flatten();
         let listener = Listener::default();
         let size = GridSize::default();
-        let blocks = (!replay && command_blocks).then(Blocks::default);
+        // A joined tab shows blocks when it does where it runs.
+        let blocks = (!replay && (command_blocks || joins)).then(Blocks::default);
         let shared = Arc::new_cyclic(|me| Shared {
             state: Mutex::new(State {
                 me: me.clone(),
@@ -378,11 +417,21 @@ impl Session {
                 status: Status::Connecting,
                 started_at: Instant::now(),
                 title: None,
+                title_by: None,
+                name: None,
                 dir_seen: Mutex::new(None),
                 term: Term::new(config, &size, listener.clone()),
                 parser: Processor::new(),
                 listener,
+                unfinished: Unfinished::default(),
                 size,
+                view: size,
+                guests: Vec::new(),
+                next_guest: 0,
+                leader: None,
+                here_name: String::new(),
+                sized_for: None,
+                led: false,
                 io: None,
                 session_id: None,
                 log,
@@ -444,7 +493,14 @@ impl State {
         if let SessionTarget::Replay { label, .. } = &self.target {
             return format!("Log: {label}");
         }
-        // A local shell's folder says more than the title it sets.
+        // A local shell's folder says more than the title it sets. So does
+        // that of a tab joined from another computer.
+        if self.is_joined()
+            && let Some(blocks) = self.blocks.as_ref().filter(|blocks| blocks.ready)
+            && let Some(cwd) = blocks.cwd.as_deref()
+        {
+            return blocks::short_path(cwd, blocks.home.as_deref());
+        }
         if let SessionTarget::Local = self.target {
             let home = self.blocks.as_ref().and_then(|blocks| blocks.home.clone());
             if let Some(cwd) = self.blocks.as_ref().and_then(|blocks| blocks.cwd.as_deref()) {
@@ -601,6 +657,10 @@ impl State {
         self.session_id = None;
         self.status = Status::Connecting;
         self.started_at = Instant::now();
+        self.unfinished = Unfinished::default();
+        self.led = false;
+        self.sized_for = None;
+        self.set_size(self.view);
         // A new secret for each shell, so output from programs cannot fake marks.
         let token = self.blocks.is_some().then(|| uuid::Uuid::new_v4().simple().to_string());
         self.scanner = token.as_deref().map(MarkScanner::new).unwrap_or_default();
@@ -646,10 +706,7 @@ impl State {
         let services = self.services.clone();
         let target = self.target.clone();
         let start_dir = self.start_dir.clone();
-        let size = TermSize {
-            cols: self.size.columns as u16,
-            rows: self.size.lines as u16,
-        };
+        let size = self.view.term_size();
         let me = self.me.clone();
         runtime::handle().spawn(async move {
             let sink: Arc<dyn OutputSink> = Arc::new(ChannelSink(output_tx));
@@ -663,6 +720,9 @@ impl State {
                     sessions.open_local(size, options, move |_| sink)
                 }
                 SessionTarget::Ssh { host_id, .. } => sessions.open_ssh(host_id, size, token.as_deref(), move |_| sink).await,
+                SessionTarget::Device { id, tab: Some(tab), .. } => {
+                    sessions.join_device(&id, tab, size, token.as_deref().unwrap_or_default(), move |_| sink).await
+                }
                 SessionTarget::Device { id, .. } => sessions.open_device(&id, size, token.as_deref(), move |_| sink).await,
                 SessionTarget::Replay { .. } => unreachable!("replays never connect"),
             };
@@ -682,11 +742,11 @@ impl State {
                         }
                         state.wait_for_hooks(services.sessions.has_hooks(id));
                         // The size may have changed while it was connecting.
-                        if let Some(io) = &state.io {
-                            let _ = io.send(Io::Resize(TermSize {
-                                cols: state.size.columns as u16,
-                                rows: state.size.lines as u16,
-                            }));
+                        if !state.is_joined() {
+                            state.ask_size();
+                        } else if state.blocks.as_ref().is_some_and(|blocks| blocks.ready) {
+                            // The folder came before its files could be asked for.
+                            state.refresh_repo();
                         }
                         runtime::handle().spawn(write_loop(services, id, io_rx));
                     }
@@ -739,7 +799,7 @@ impl State {
 
     /// Plays a log back at the sizes it was recorded at, then fits it to this view.
     fn replay(&mut self, bytes: &[u8]) {
-        let view_size = self.size;
+        let view_size = self.view;
         self.term.resize(GridSize::default());
         for chunk in log::chunks(bytes) {
             match chunk {
@@ -752,6 +812,7 @@ impl State {
             }
         }
         self.term.resize(view_size);
+        self.size = view_size;
         self.layout_epoch += 1;
         // Replies the recording asks for have nowhere to go.
         self.listener.0.lock().clear();
@@ -801,9 +862,8 @@ impl State {
             });
             self.scanner = scanner;
         } else {
-            self.parser.advance(&mut self.term, &bytes);
+            self.feed(&bytes);
         }
-        self.drain_term_events();
     }
 
     fn closed(&mut self, reason: Option<String>) {
@@ -816,16 +876,22 @@ impl State {
         if let Some(log) = self.log.as_mut() {
             log.note(reason.as_deref().unwrap_or("Session closed"));
         }
+        self.end_sharing(reason.as_deref());
+        self.led = false;
         self.status = Status::Closed(reason);
+        self.set_size(self.view);
         self.emit(SessionEvent::StatusChanged);
     }
 
     fn feed(&mut self, bytes: &[u8]) {
+        self.unfinished.follow(bytes);
+        self.share_output(bytes);
         let term = match self.blocks.as_mut().and_then(Blocks::live_mut) {
             Some(block) => &mut block.term,
             None => &mut self.term,
         };
         self.parser.advance(term, bytes);
+        self.drain_term_events();
     }
 
     fn new_block_term(&self) -> Term<Listener> {
@@ -837,6 +903,10 @@ impl State {
     }
 
     fn on_mark(&mut self, mark: Mark) {
+        if !matches!(mark, Mark::Prompt { .. } | Mark::Accepted | Mark::Command(_) | Mark::Path(_) | Mark::Home(_)) {
+            return self.on_shared_mark(mark);
+        }
+        self.share_mark(&mark);
         let size = self.size;
         let fresh = self.new_block_term();
         let keep_history = self.settings.read(|s| s.keep_history);
@@ -919,6 +989,8 @@ impl State {
                     self.history.push(command);
                 }
             }
+            // Taken care of above.
+            _ => return,
         }
         self.emit(SessionEvent::PhaseChanged);
     }
@@ -1024,6 +1096,7 @@ impl State {
 
     /// Runs a command typed in the editor. Returns the bytes sent.
     pub fn run_command(&mut self, command: &str) -> Vec<u8> {
+        self.lead(None);
         if let Some(blocks) = self.blocks.as_mut() {
             blocks.pending = Some(command.to_owned());
         }
@@ -1099,6 +1172,9 @@ impl State {
         if self.is_replay() || !self.is_running() {
             return Err(LoadError::NotRunning);
         }
+        if self.is_joined() {
+            return Err(LoadError::Elsewhere);
+        }
         // PowerShell takes no hidden keys yet.
         if cfg!(windows) && matches!(self.target, SessionTarget::Local) {
             return Err(LoadError::NoHooks);
@@ -1120,17 +1196,22 @@ impl State {
             self.layout_epoch += 1;
             self.selected = None;
             self.selected_all = false;
+            self.write_down(None);
             self.notify();
         }
     }
 
     fn drain_term_events(&mut self) {
         let events = std::mem::take(&mut *self.listener.0.lock());
+        // The Somme a joined tab runs in answers the program's questions.
+        let answers = !self.is_joined();
         for event in events {
             match event {
+                TermEvent::PtyWrite(_) | TermEvent::ColorRequest(..) | TermEvent::TextAreaSizeRequest(_) if !answers => {}
                 TermEvent::PtyWrite(text) => self.send(text.into_bytes()),
                 TermEvent::Title(title) => {
                     self.title = Some(title);
+                    self.title_by = self.blocks.as_ref().and_then(Blocks::live).map(|block| block.id);
                     self.emit(SessionEvent::TitleChanged);
                 }
                 TermEvent::ResetTitle => {
@@ -1192,6 +1273,7 @@ impl State {
             self.track_history(&bytes);
         }
         self.clear_selection();
+        self.lead(None);
         self.send(bytes);
         self.notify();
     }
@@ -1213,6 +1295,7 @@ impl State {
     pub fn mouse(&mut self, kind: ReportKind, button: ReportButton, modifiers: &Modifiers, column: usize, line: usize) -> bool {
         match mouse::encode(&self.mode(), kind, button, modifiers, column, line) {
             Some(bytes) => {
+                self.lead(None);
                 self.send(bytes);
                 true
             }
@@ -1261,11 +1344,32 @@ impl State {
         }
     }
 
-    pub fn resize(&mut self, size: GridSize) {
+    /// The window here fits this much now.
+    pub fn resize(&mut self, view: GridSize) {
+        if view.columns == 0 || view.lines == 0 {
+            return;
+        }
+        let changed = view.columns != self.view.columns || view.lines != self.view.lines;
+        self.view = view;
+        if changed && self.is_joined() {
+            self.ask_size();
+        }
+        if self.led {
+            // The size comes back from the computer the tab runs on.
+            self.size.cell_width = view.cell_width;
+            self.size.cell_height = view.cell_height;
+            return;
+        }
+        // Sized, the window here is the one in use.
+        self.follow(self.leader.filter(|_| !changed));
+    }
+
+    /// Gives the screen another size. False when it has it already.
+    fn set_size(&mut self, size: GridSize) -> bool {
         let changed = size.columns != self.size.columns || size.lines != self.size.lines;
         self.size = size;
-        if !changed || size.columns == 0 || size.lines == 0 {
-            return;
+        if !changed {
+            return false;
         }
         self.term.resize(size);
         if let Some(blocks) = self.blocks.as_mut() {
@@ -1276,14 +1380,13 @@ impl State {
         if let Some(log) = self.log.as_mut() {
             log.resize(size.columns, size.lines);
         }
-        if let Some(io) = &self.io {
-            let _ = io.send(Io::Resize(TermSize {
-                cols: size.columns as u16,
-                rows: size.lines as u16,
-            }));
+        if let Some(io) = self.io.as_ref().filter(|_| !self.is_joined()) {
+            let _ = io.send(Io::Resize(size.term_size()));
         }
+        self.tell_sizes();
         self.layout_epoch += 1;
         self.notify();
+        true
     }
 
     pub fn clear_scrollback(&mut self) {
@@ -1292,6 +1395,7 @@ impl State {
             return;
         }
         self.term_mut().grid_mut().clear_history();
+        self.write_down(None);
         // Ask the shell to redraw its prompt on a clean screen.
         self.send(b"\x0c".to_vec());
         self.layout_epoch += 1;

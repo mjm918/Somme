@@ -178,6 +178,10 @@ pub struct Frame {
     pub git: Option<GitView>,
     /// `owner/name` of the GitHub repository the shell is in.
     pub repo: Option<String>,
+    /// Another of the user's computers shows this terminal too.
+    pub shared: bool,
+    /// The computer whose window the size fits, if it isn't this one's.
+    pub sized_for: Option<String>,
 }
 
 fn block_info(block: &Block, home: Option<&std::path::Path>) -> BlockInfo {
@@ -449,6 +453,8 @@ pub fn frame(state: &State, from_block: usize, cursor: CursorShapeSetting, curso
             removed: git.removed as u32,
         }),
         repo: blocks.and_then(|blocks| blocks.repo.as_ref()).map(|repo| repo.full_name()),
+        shared: state.is_shared(),
+        sized_for: state.sized_for.clone(),
     }
 }
 

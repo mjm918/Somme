@@ -165,6 +165,8 @@ pub struct _Frame {
     pub home: Option<String>,
     pub git: Option<GitView>,
     pub repo: Option<String>,
+    pub shared: bool,
+    pub sized_for: Option<String>,
 }
 
 struct Watcher(u64);
@@ -246,7 +248,24 @@ pub fn term_open_ssh(host_id: String, label: String) -> Result<u64, ApiError> {
 /// may ask its person first; the frame's status says how it goes.
 #[frb(sync)]
 pub fn term_open_device(device_id: String, label: String) -> Result<u64, ApiError> {
-    open(SessionTarget::Device { id: device_id, label }, None)
+    open(SessionTarget::Device { id: device_id, label, tab: None }, None)
+}
+
+/// Joins a terminal already open on another of the user's computers: both
+/// see the same screen and type into the same shell. Closing it here leaves
+/// it running there.
+#[frb(sync)]
+pub fn term_open_joined(device_id: String, tab: u64, label: String) -> Result<u64, ApiError> {
+    open(SessionTarget::Device { id: device_id, label, tab: Some(tab) }, None)
+}
+
+/// The name the user gave a terminal's tab, or none: other computers list
+/// it by that.
+#[frb(sync)]
+pub fn term_set_name(id: u64, name: Option<String>) {
+    if let Some(session) = session(id) {
+        session.with(|state| state.name = name);
+    }
 }
 
 /// Plays back a recorded session from its log file.

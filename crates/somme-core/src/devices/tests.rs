@@ -15,13 +15,17 @@ use crate::services::Services;
 
 /// Answers the questions a computer asks its person, in order.
 #[derive(Default)]
-struct Person {
+pub(crate) struct Person {
     answers: Mutex<VecDeque<PromptAnswer>>,
     asked: AtomicUsize,
 }
 
 impl Person {
-    fn says(answers: &[PromptAnswer]) -> Arc<Self> {
+    pub(crate) fn times_asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn says(answers: &[PromptAnswer]) -> Arc<Self> {
         Arc::new(Self {
             answers: Mutex::new(answers.iter().cloned().collect()),
             asked: AtomicUsize::new(0),
@@ -91,7 +95,7 @@ fn computer(account: &Account, person: Arc<Person>) -> (Arc<Devices>, tempfile::
 }
 
 /// A computer with this vault, writing into this synced data.
-fn computer_with(
+pub(crate) fn computer_with(
     vault: &Arc<VaultService>,
     preferences: &Arc<PreferenceService>,
     person: Arc<Person>,
@@ -207,7 +211,7 @@ async fn a_computer_without_the_master_password_is_not_let_in() {
         .unwrap();
     let (kind, body) = wire::read(&mut recv).await.unwrap().unwrap();
     assert_eq!(kind, wire::Kind::Answer);
-    let wire::Answer::No { why } = wire::json(&body).unwrap() else {
+    let wire::Answer::No { why, .. } = wire::json(&body).unwrap() else {
         panic!("a stranger was let in");
     };
     assert!(why.contains("doesn't know this computer"), "{why}");

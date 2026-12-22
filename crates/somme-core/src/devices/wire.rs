@@ -6,6 +6,11 @@
 //! [`Answer`]. After a yes, keys and sizes go one way and the screen's bytes
 //! come back the other, until either side ends it. Requests for the files
 //! there come on streams of their own, on the same link: see `files`.
+//!
+//! Instead of [`Hello`], [`Tabs`] asks which terminals are open there, and
+//! [`Join`] asks for one of those. After a yes to that, the screen's bytes
+//! carry marks of their own: see `terminal::session::share`. Somme 0.7.9 and
+//! older know neither, and hang up.
 
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -36,6 +41,12 @@ pub enum Kind {
     Reply = 8,
     /// Some of a file's bytes.
     Chunk = 9,
+    /// Which terminals are open there? As [`Tabs`].
+    Tabs = 10,
+    /// The ones that are, as [`TabList`].
+    TabList = 11,
+    /// Let me into one of them, as [`Join`].
+    Join = 12,
 }
 
 impl Kind {
@@ -50,6 +61,9 @@ impl Kind {
             7 => Self::Ask,
             8 => Self::Reply,
             9 => Self::Chunk,
+            10 => Self::Tabs,
+            11 => Self::TabList,
+            12 => Self::Join,
             _ => return None,
         })
     }
@@ -77,8 +91,58 @@ pub enum Answer {
         #[serde(default)]
         files: bool,
     },
-    /// Why not, in words for the person who asked.
-    No { why: String },
+    /// Why not, in words for the person who asked. `asks`: the person there
+    /// was not asked yet, and would have to say yes.
+    No {
+        why: String,
+        #[serde(default)]
+        asks: bool,
+    },
+}
+
+impl Answer {
+    pub fn no(why: impl Into<String>) -> Self {
+        Self::No { why: why.into(), asks: false }
+    }
+}
+
+/// Asks for the terminals open there.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Tabs {
+    /// Ask the person there, if they have not said yes to this computer yet.
+    pub ask: bool,
+}
+
+/// A terminal open there.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Tab {
+    pub id: u64,
+    /// The name its user gave it.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Its folder, or the server it is on.
+    pub title: String,
+    /// What runs in it now.
+    #[serde(default)]
+    pub doing: Option<String>,
+    /// The server it is on, if it is on one.
+    #[serde(default)]
+    pub server: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TabList {
+    pub tabs: Vec<Tab>,
+}
+
+/// Asks to see one of them, and to type in it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Join {
+    pub tab: u64,
+    pub cols: u16,
+    pub rows: u16,
+    /// The secret to put in each mark, so program output can't fake one.
+    pub marks: String,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -144,14 +208,14 @@ mod tests {
         let mut buf = Vec::new();
         write_json(&mut buf, Kind::Hello, &Hello { cols: 80, rows: 24, marks: Some("t".into()) }).await.unwrap();
         write(&mut buf, Kind::Input, b"ls\r").await.unwrap();
-        write_json(&mut buf, Kind::Answer, &Answer::No { why: "off".into() }).await.unwrap();
+        write_json(&mut buf, Kind::Answer, &Answer::no("off")).await.unwrap();
         let mut from = buf.as_slice();
         let (kind, body) = read(&mut from).await.unwrap().unwrap();
         assert_eq!(kind, Kind::Hello);
         assert_eq!(json::<Hello>(&body).unwrap(), Hello { cols: 80, rows: 24, marks: Some("t".into()) });
         assert_eq!(read(&mut from).await.unwrap().unwrap(), (Kind::Input, b"ls\r".to_vec()));
         let (_, body) = read(&mut from).await.unwrap().unwrap();
-        assert_eq!(json::<Answer>(&body).unwrap(), Answer::No { why: "off".into() });
+        assert_eq!(json::<Answer>(&body).unwrap(), Answer::no("off"));
         assert!(read(&mut from).await.unwrap().is_none());
     }
 

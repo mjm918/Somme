@@ -69,15 +69,29 @@ impl SessionService {
     where
         F: FnOnce(Id) -> Arc<dyn OutputSink>,
     {
-        let devices = self
-            .devices
-            .get()
-            .ok_or_else(|| GatewayError::Connection("terminals on other computers are not available here".into()))?;
         let id = new_id();
         let sink = self.track(id, make_sink(id));
-        let terminal = devices.shell(device, size, marks, sink).await?;
+        let terminal = self.devices()?.shell(device, size, marks, sink).await?;
         self.sessions.insert(id, terminal);
         Ok(id)
+    }
+
+    /// Joins a terminal already open on another computer of the same account.
+    pub async fn join_device<F>(&self, device: &str, tab: u64, size: TermSize, marks: &str, make_sink: F) -> AppResult<Id>
+    where
+        F: FnOnce(Id) -> Arc<dyn OutputSink>,
+    {
+        let id = new_id();
+        let sink = self.track(id, make_sink(id));
+        let terminal = self.devices()?.join(device, tab, size, marks, sink).await?;
+        self.sessions.insert(id, terminal);
+        Ok(id)
+    }
+
+    fn devices(&self) -> Result<&Arc<dyn DeviceGateway>, GatewayError> {
+        self.devices
+            .get()
+            .ok_or_else(|| GatewayError::Connection("terminals on other computers are not available here".into()))
     }
 
     /// Opens a shell on a host. `marks` is the secret for Somme's shell hooks.

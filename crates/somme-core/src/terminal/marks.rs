@@ -3,6 +3,7 @@
 //! without this shell's secret came from program output and is dropped.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 const PREFIX: &[u8] = b"\x1b]6973;";
 /// A mark longer than this is not ours, so its bytes pass through untouched.
@@ -20,6 +21,68 @@ pub enum Mark {
     Path(String),
     /// The user's home folder where the shell runs.
     Home(PathBuf),
+    // The rest never comes from a shell. A tab joined from another computer
+    // gets these from the Somme it runs in: see `session::share`.
+    /// Everything so far is void: the whole screen follows anew.
+    Fresh,
+    /// The screen has this size from here on. `sized_for` names the computer
+    /// whose window it fits, when that isn't the one reading this.
+    Size { columns: usize, lines: usize, sized_for: Option<String> },
+    /// Command blocks are on, and the shell is in this folder.
+    Ready { cwd: Option<PathBuf> },
+    /// A block that began earlier. What it printed follows.
+    Block(PastBlock),
+    /// That block is done.
+    Done { exit: i32, took: Duration },
+}
+
+/// A command block as it is when another computer joins.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PastBlock {
+    pub kind: PastKind,
+    /// How long ago it began.
+    pub age: Duration,
+    pub cwd: Option<PathBuf>,
+    pub command: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PastKind {
+    /// Printed before the shell's first prompt.
+    Startup,
+    /// The shell took the line, but does not run it yet.
+    Accepted,
+    /// It runs, or ran.
+    Command,
+}
+
+impl Mark {
+    /// The mark as a shell whose secret is `token` would print it.
+    pub fn encode(&self, token: &str) -> Vec<u8> {
+        let path = |path: &Option<PathBuf>| path.as_ref().map(|path| encode(&path.to_string_lossy())).unwrap_or_default();
+        let body = match self {
+            Self::Prompt { exit, cwd } => format!("A;{exit};{}", path(cwd)),
+            Self::Accepted => "B".to_owned(),
+            Self::Command(command) => format!("C;{}", encode(command)),
+            Self::Path(path) => format!("P;{}", encode(path)),
+            Self::Home(home) => format!("H;{}", encode(&home.to_string_lossy())),
+            Self::Fresh => "F".to_owned(),
+            Self::Size { columns, lines, sized_for } => {
+                format!("S;{columns};{lines};{}", encode(sized_for.as_deref().unwrap_or_default()))
+            }
+            Self::Ready { cwd } => format!("R;{}", path(cwd)),
+            Self::Block(block) => {
+                let kind = match block.kind {
+                    PastKind::Startup => 's',
+                    PastKind::Accepted => 'a',
+                    PastKind::Command => 'c',
+                };
+                format!("K;{kind};{};{};{}", block.age.as_millis(), path(&block.cwd), encode(&block.command))
+            }
+            Self::Done { exit, took } => format!("D;{exit};{}", took.as_millis()),
+        };
+        format!("\x1b]6973;{token};{body}\x07").into_bytes()
+    }
 }
 
 pub enum Piece<'a> {
@@ -145,8 +208,66 @@ fn parse(payload: &[u8], token: &str) -> Option<Mark> {
         "C" => Some(Mark::Command(decode(rest))),
         "P" => Some(Mark::Path(decode(rest))),
         "H" => Some(Mark::Home(PathBuf::from(decode(rest)))),
+        "F" => Some(Mark::Fresh),
+        "S" => {
+            let mut parts = rest.splitn(3, ';');
+            let columns = parts.next()?.parse().ok()?;
+            let lines = parts.next()?.parse().ok()?;
+            let sized_for = parts.next().map(decode).filter(|name| !name.is_empty());
+            Some(Mark::Size { columns, lines, sized_for })
+        }
+        "R" => Some(Mark::Ready { cwd: some_path(rest) }),
+        "K" => {
+            let mut parts = rest.splitn(4, ';');
+            let kind = match parts.next()? {
+                "s" => PastKind::Startup,
+                "a" => PastKind::Accepted,
+                "c" => PastKind::Command,
+                _ => return None,
+            };
+            Some(Mark::Block(PastBlock {
+                kind,
+                age: Duration::from_millis(parts.next()?.parse().ok()?),
+                cwd: some_path(parts.next()?),
+                command: decode(parts.next()?),
+            }))
+        }
+        "D" => {
+            let (exit, took) = rest.split_once(';')?;
+            Some(Mark::Done {
+                exit: exit.parse().ok()?,
+                took: Duration::from_millis(took.parse().ok()?),
+            })
+        }
         _ => None,
     }
+}
+
+fn some_path(text: &str) -> Option<PathBuf> {
+    let path = decode(text);
+    (!path.is_empty()).then(|| PathBuf::from(path))
+}
+
+/// The longest text one mark carries. A longer command is cut: a mark that
+/// is too long is no mark at all.
+const MAX_TEXT: usize = MAX_MARK / 2;
+
+/// As the hooks write text: what would end the mark or split it is `%` and
+/// two digits.
+fn encode(text: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if out.len() >= MAX_TEXT {
+            break;
+        }
+        if c.is_ascii_control() || matches!(c, '%' | ';') {
+            let _ = write!(out, "%{:02X}", c as u32);
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Undoes the hooks' percent-encoding.
@@ -233,6 +354,38 @@ mod tests {
         let input = b"a\x1b]697x;nope\x07\x1b]6973\x1bXb";
         run(&mut scanner(), input, &mut got);
         assert_eq!(got, vec![Got::Out(input.to_vec())]);
+    }
+
+    #[test]
+    fn a_mark_written_here_reads_the_same() {
+        for mark in [
+            Mark::Prompt { exit: -1, cwd: Some(PathBuf::from("/tmp/a;b %41 é")) },
+            Mark::Prompt { exit: 0, cwd: None },
+            Mark::Accepted,
+            Mark::Command("ls -l\necho '50%'; \x1b[1m \u{7} 日本".into()),
+            Mark::Path("/bin:/usr/bin".into()),
+            Mark::Home(PathBuf::from("/Users/ann")),
+            Mark::Fresh,
+            Mark::Size { columns: 120, lines: 40, sized_for: None },
+            Mark::Size { columns: 80, lines: 24, sized_for: Some("Ann's Mac; 2".into()) },
+            Mark::Ready { cwd: Some(PathBuf::from("/tmp")) },
+            Mark::Block(PastBlock {
+                kind: PastKind::Command,
+                age: Duration::from_millis(1234),
+                cwd: Some(PathBuf::from("/a;b")),
+                command: "for i in 1 2; do\n echo $i;\ndone".into(),
+            }),
+            Mark::Block(PastBlock { kind: PastKind::Startup, age: Duration::ZERO, cwd: None, command: String::new() }),
+            Mark::Done { exit: 130, took: Duration::from_millis(74) },
+        ] {
+            let mut got = Vec::new();
+            run(&mut scanner(), &mark.encode("k"), &mut got);
+            assert_eq!(got, vec![Got::Mark(mark)]);
+        }
+        // Too long to be a mark: it is cut, not lost.
+        let mut got = Vec::new();
+        run(&mut scanner(), &Mark::Command(";".repeat(200_000)).encode("k"), &mut got);
+        assert!(matches!(&got[..], [Got::Mark(Mark::Command(text))] if text.len() > 10_000), "{}", got.len());
     }
 
     #[test]

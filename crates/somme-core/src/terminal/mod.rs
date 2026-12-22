@@ -13,4 +13,5 @@ pub mod mask;
 pub mod mouse;
 pub mod pick;
 pub mod session;
+pub mod snapshot;
 pub mod tree;

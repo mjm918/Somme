@@ -61,6 +61,17 @@ pub trait DeviceGateway: Send + Sync {
         marks: Option<&str>,
         sink: Arc<dyn OutputSink>,
     ) -> Result<Arc<dyn Terminal>, GatewayError>;
+
+    /// Joins a terminal already open on that computer, by its number there.
+    /// `marks` is the secret in the marks that come with its screen.
+    async fn join(
+        &self,
+        device: &str,
+        tab: u64,
+        size: TermSize,
+        marks: &str,
+        sink: Arc<dyn OutputSink>,
+    ) -> Result<Arc<dyn Terminal>, GatewayError>;
 }
 
 pub trait PtyGateway: Send + Sync {
