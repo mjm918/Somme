@@ -41,6 +41,8 @@ pub enum Ask {
     /// Follows links.
     Stat { path: String },
     Mkdir { path: String },
+    /// `mode` like `0o600`. Somme 0.7.8 and older don't know it, and hang up.
+    Chmod { path: String, mode: u32 },
     Rename { from: String, to: String },
     Remove { path: String, dir: bool },
     /// Refused when the file is over `limit` bytes.
@@ -210,6 +212,10 @@ impl RemoteFs for DeviceFiles {
         self.ask(&Ask::Mkdir { path: path.to_owned() }).await.map(drop)
     }
 
+    async fn chmod(&self, path: &str, mode: u32) -> Result<(), GatewayError> {
+        self.ask(&Ask::Chmod { path: path.to_owned(), mode }).await.map(drop)
+    }
+
     async fn rename(&self, from: &str, to: &str) -> Result<(), GatewayError> {
         self.ask(&Ask::Rename {
             from: from.to_owned(),
@@ -371,6 +377,7 @@ fn from_home(ask: Ask) -> Ask {
         Ask::List { path } => Ask::List { path: full(path) },
         Ask::Stat { path } => Ask::Stat { path: full(path) },
         Ask::Mkdir { path } => Ask::Mkdir { path: full(path) },
+        Ask::Chmod { path, mode } => Ask::Chmod { path: full(path), mode },
         Ask::Rename { from, to } => Ask::Rename { from: full(from), to: full(to) },
         Ask::Remove { path, dir } => Ask::Remove { path: full(path), dir },
         Ask::Read { path, limit } => Ask::Read { path: full(path), limit },
@@ -407,6 +414,7 @@ fn work(ask: Ask) -> Reply {
             })
         }
         Ask::Mkdir { path } => std::fs::create_dir(path).map(|()| Reply::Done),
+        Ask::Chmod { path, mode } => chmod(Path::new(&path), mode).map(|()| Reply::Done),
         Ask::Rename { from, to } => std::fs::rename(from, to).map(|()| Reply::Done),
         Ask::Remove { path, dir: true } => std::fs::remove_dir_all(path).map(|()| Reply::Done),
         Ask::Remove { path, dir: false } => std::fs::remove_file(path).map(|()| Reply::Done),
@@ -416,6 +424,20 @@ fn work(ask: Ask) -> Reply {
         Ask::Read { .. } | Ask::Write { .. } => Err(std::io::Error::other("not here")),
     };
     result.unwrap_or_else(|err| failed(&err))
+}
+
+#[cfg(unix)]
+fn chmod(path: &Path, mode: u32) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & 0o7777))
+}
+
+/// Windows has no modes. What is in the user's own folder is closed to the
+/// other people on the computer already; elsewhere Somme can't tell.
+#[cfg(not(unix))]
+fn chmod(path: &Path, mode: u32) -> std::io::Result<()> {
+    let own = dirs::home_dir().is_some_and(|home| path.starts_with(home));
+    if mode & 0o077 == 0 && own { Ok(()) } else { Err(std::io::ErrorKind::Unsupported.into()) }
 }
 
 fn list(path: &str) -> std::io::Result<Vec<Entry>> {

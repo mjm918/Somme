@@ -308,6 +308,15 @@ async fn the_files_there_come_over_the_terminals_link() {
         assert_eq!(left, ["b.txt", "run.sh"]);
     }
 
+    // A folder only the user may look into, as for a pasted picture.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        files.chmod(&format!("{dir}/notes"), 0o700).await.unwrap();
+        assert_eq!(std::fs::metadata(place.path().join("notes")).unwrap().permissions().mode() & 0o777, 0o700);
+        assert!(files.chmod(&format!("{dir}/nothing"), 0o700).await.is_err());
+    }
+
     files.remove(&format!("{dir}/notes"), true).await.unwrap();
     assert!(!place.path().join("notes").exists());
 

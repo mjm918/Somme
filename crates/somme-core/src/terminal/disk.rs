@@ -319,7 +319,11 @@ impl Disk {
         let _ = block(files.mkdir(&cache));
         let dir = format!("{cache}/{name}");
         block(files.mkdir(&dir))?;
-        let _ = block(files.chmod(&dir, 0o700));
+        if block(files.chmod(&dir, 0o700)).is_err() {
+            // The picture may be private: not sent where others could look.
+            let _ = block(files.remove(&dir, true));
+            return Err(DiskError::Other("No folder there could be made private. If that is your other computer, update Somme on it.".into()));
+        }
         Ok(dir)
     }
 
@@ -522,6 +526,14 @@ mod tests {
         let home = disk.place_picture(&picture).unwrap();
         assert!(home.starts_with("/home/me/.cache"), "{home:?}");
         assert!(server.path().join(home.strip_prefix("/").unwrap()).is_file());
+
+        // No folder can be made private: nothing is sent, and none is left.
+        let open = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(open.path().join("home/me")).unwrap();
+        std::fs::create_dir(open.path().join("tmp")).unwrap();
+        assert!(fake::disk_without_modes(open.path()).place_picture(&picture).is_err());
+        assert_eq!(std::fs::read_dir(open.path().join("tmp")).unwrap().count(), 0);
+        assert_eq!(std::fs::read_dir(open.path().join("home/me/.cache")).unwrap().count(), 0);
     }
 }
 
@@ -542,13 +554,25 @@ pub mod fake {
 
     pub struct Server {
         root: PathBuf,
+        #[cfg_attr(not(unix), allow(dead_code))]
+        modes: bool,
     }
 
     /// A server whose `/` is `root`, logged in as a user with [`HOME`].
     pub fn disk(root: &Path) -> Disk {
+        server(root, true)
+    }
+
+    /// One that can't change what others may do with a file.
+    #[cfg(unix)]
+    pub fn disk_without_modes(root: &Path) -> Disk {
+        server(root, false)
+    }
+
+    fn server(root: &Path, modes: bool) -> Disk {
         crate::runtime::init().unwrap();
         Disk::Remote {
-            files: Arc::new(Server { root: root.to_path_buf() }),
+            files: Arc::new(Server { root: root.to_path_buf(), modes }),
             home: Some(PathBuf::from(HOME)),
         }
     }
@@ -605,6 +629,9 @@ pub mod fake {
         #[cfg(unix)]
         async fn chmod(&self, path: &str, mode: u32) -> Result<(), GatewayError> {
             use std::os::unix::fs::PermissionsExt as _;
+            if !self.modes {
+                return Err(GatewayError::Session("no modes here".into()));
+            }
             std::fs::set_permissions(self.local(path), std::fs::Permissions::from_mode(mode)).map_err(error)
         }
 
