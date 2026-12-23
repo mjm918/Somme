@@ -59,25 +59,26 @@ class TermMetrics {
   int get hashCode => Object.hash(family, fontSize, lineHeight, dpr);
 }
 
-class _RunPaint {
-  _RunPaint(this.col, this.cells, this.bg, this.text, this.box, this.fg, this.bold);
-  final int col, cells, bg, fg;
-  final ui.Paragraph? text;
-
-  /// A line-drawing letter, drawn as shapes so lines meet from cell to cell.
-  final int? box;
-  final bool bold;
+/// A stretch of a row with a background of its own.
+class _Fill {
+  const _Fill(this.col, this.cells, this.bg);
+  final int col, cells, bg;
 }
 
+/// One row, ready to draw: its backgrounds, and every letter and line of it
+/// as one recording, drawn from the row's top left corner.
+///
+/// The letters are kept as a recording, not as laid-out text: laid-out text
+/// takes about 17 KB for each stretch of one color, so a few thousand rows
+/// of colored output took more than half a gigabyte for one terminal.
 class _RowPaint {
-  _RowPaint(this.runs);
-  final List<_RunPaint> runs;
+  _RowPaint(this.fills, this.text);
+  final List<_Fill> fills;
 
-  void dispose() {
-    for (final r in runs) {
-      r.text?.dispose();
-    }
-  }
+  /// Null for a row with nothing to draw but backgrounds.
+  final ui.Picture? text;
+
+  void dispose() => text?.dispose();
 }
 
 /// Rows laid out and ready to draw, kept by what they look like. The same
@@ -88,7 +89,8 @@ class TermPaintCache {
   final TermMetrics metrics;
   // A map literal keeps the order rows came in, so the oldest go first.
   final _rows = <int, _RowPaint>{};
-  static const _most = 4000;
+  // A few screens' worth: what is in view, and some way back while scrolling.
+  static const _most = 1500;
 
   ui.Paragraph paragraph(String text, int fg, int flags) {
     final m = metrics;
@@ -141,15 +143,28 @@ class TermPaintCache {
       _rows[row.hash] = kept;
       return kept;
     }
-    final runs = <_RunPaint>[];
+    final m = metrics;
+    final fills = <_Fill>[];
+    ui.PictureRecorder? recorder;
+    Canvas? canvas;
     for (final run in row.runs) {
+      if (run.bg != noColor) fills.add(_Fill(run.col, run.cells, run.bg));
       final blank = run.text.trim().isEmpty && run.flags & (runUnderline | runStrike) == 0;
-      final box = !blank && run.flags & runSimple == 0 ? boxDrawingCode(run.text) : null;
-      runs.add(
-        _RunPaint(run.col, run.cells, run.bg, blank || box != null ? null : paragraph(run.text, run.fg, run.flags), box, run.fg, run.flags & runBold != 0),
-      );
+      if (blank) continue;
+      canvas ??= Canvas(recorder = ui.PictureRecorder());
+      final x = run.col * m.cellW;
+      final box = run.flags & runSimple == 0 ? boxDrawingCode(run.text) : null;
+      if (box != null) {
+        paintBoxDrawing(canvas, box, Rect.fromLTWH(m.snap(x), 0, m.snap(x + m.cellW) - m.snap(x), m.cellH), rgb(run.fg), m.dpr, bold: run.flags & runBold != 0);
+      } else {
+        // The recording keeps the shaped letters. The laid-out text is not
+        // needed again.
+        final laid = paragraph(run.text, run.fg, run.flags);
+        canvas.drawParagraph(laid, Offset(x, 0));
+        laid.dispose();
+      }
     }
-    final made = _RowPaint(runs);
+    final made = _RowPaint(fills, recorder?.endRecording());
     _rows[row.hash] = made;
     if (_rows.length > _most) {
       final oldest = _rows.keys.first;
@@ -347,8 +362,7 @@ class RenderTermScreen extends RenderBox {
       final index = first + i;
       final y = index * m.cellH;
       final laid = w.cache._row(row);
-      for (final run in laid.runs) {
-        if (run.bg == noColor) continue;
+      for (final run in laid.fills) {
         fill.color = rgb(run.bg);
         canvas.drawRect(Rect.fromLTRB(m.snap(run.col * m.cellW), y, m.snap((run.col + run.cells) * m.cellW), y + m.cellH), fill);
       }
@@ -370,13 +384,12 @@ class RenderTermScreen extends RenderBox {
           canvas.drawRect(Rect.fromLTRB(m.snap(from * m.cellW), y, m.snap(to * m.cellW), y + m.cellH), fill);
         }
       }
-      for (final run in laid.runs) {
-        final x = run.col * m.cellW;
-        if (run.box != null) {
-          paintBoxDrawing(canvas, run.box!, Rect.fromLTWH(m.snap(x), y, m.snap(x + m.cellW) - m.snap(x), m.cellH), rgb(run.fg), m.dpr, bold: run.bold);
-        } else if (run.text != null) {
-          canvas.drawParagraph(run.text!, Offset(x, y));
-        }
+      final text = laid.text;
+      if (text != null) {
+        canvas.save();
+        canvas.translate(0, y);
+        canvas.drawPicture(text);
+        canvas.restore();
       }
     }
 
