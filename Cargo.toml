@@ -21,7 +21,7 @@ exclude = ["vendor"]
 turso = { path = "vendor/turso" }
 
 [workspace.package]
-version = "0.7.10"
+version = "0.8.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.88"
