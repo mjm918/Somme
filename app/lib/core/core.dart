@@ -84,7 +84,7 @@ class Core {
 
   /// [testDir] is for tests: all data stays in that folder.
   Future<void> start({String? testDir}) async {
-    TermController.saysItWaits = () => notes.show('This terminal has administrator rights, so the script waits in the box. Press Enter to run it.');
+    TermController.says = (note, {bad = false}) => notes.show(note, bad: bad);
     testing = testDir != null;
     info = await api.start(testDir: testDir);
     // One stream for the whole life of the app. It is never cancelled.

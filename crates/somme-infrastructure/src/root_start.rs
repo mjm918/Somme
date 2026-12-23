@@ -37,14 +37,16 @@ pub(crate) fn digest() -> String {
 }
 
 /// What root's `sh` runs: `sudo -H /bin/sh -c BOOT somme <folder> <digest>
-/// <shell> <more path> <quiet>`.
+/// <shell> <quiet>`.
 ///
 /// - The folder is the user's, with the files and the marks' secret.
 /// - Root's own folder is in /tmp, where only root can rename what is its.
 /// - The secret is read as letters and digits, never run.
-/// - The shell and the path come as arguments, not from a file.
+/// - The shell comes as an argument, not from a file.
+/// - Root's PATH stays as the system set it. No folder of the user's is
+///   added: a program there could be swapped, and root would run it.
 pub(crate) const BOOT: &str = r#"umask 077
-u=$1 want=$2 SHELL=$3 more=$4
+u=$1 want=$2 SHELL=$3
 export SHELL
 ok= t= have=
 [ "${#want}" -eq 64 ] || want=none
@@ -69,8 +71,7 @@ if [ -z "$ok" ]; then
 fi
 printf "%s\n" "$t" > "$d/token"
 printf "%s\n" "$SHELL" > "$d/shell"
-[ -n "$more" ] && printf "%s\n" "$more" > "$d/path"
-[ -n "$5" ] && : > "$d/quiet"
+[ -n "$4" ] && : > "$d/quiet"
 exec /bin/sh "$d/start"
 "#;
 
@@ -116,19 +117,19 @@ mod tests {
             dir
         };
         let run = |dir: &std::path::Path, digest: &str| {
-            let out = Command::new("/bin/sh").arg("-c").arg(BOOT).arg("somme").arg(dir).arg(digest).arg(&shell).arg("/opt/more/bin").arg("quiet").output().unwrap();
+            let out = Command::new("/bin/sh").arg("-c").arg(BOOT).arg("somme").arg(dir).arg(digest).arg(&shell).arg("quiet").output().unwrap();
             String::from_utf8_lossy(&out.stdout).into_owned()
         };
         let roots = || std::fs::read_dir("/tmp").unwrap().filter_map(Result::ok).filter(|entry| entry.file_name().to_string_lossy().starts_with("somme.")).count();
         let before = roots();
 
         // As written: the start script runs from root's own folder, with
-        // the secret, the shell and the path it was given.
+        // the secret and the shell it was given, and the PATH it had.
         let good = folder("good");
         let out = run(&good, &digest());
         assert!(out.contains("token=t0k3n"), "{out}");
         assert!(out.contains("files=/tmp/somme."), "{out}");
-        assert!(out.contains(":/opt/more/bin"), "{out}");
+        assert!(out.contains(&format!("path={}\n", std::env::var("PATH").unwrap())), "{out}");
         assert!(!good.exists(), "the user's folder is gone");
 
         // One file changed after Somme wrote it: nothing of it runs.

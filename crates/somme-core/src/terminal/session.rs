@@ -347,10 +347,6 @@ pub fn next_block_id() -> u64 {
     NEXT_BLOCK.fetch_add(1, Ordering::Relaxed)
 }
 
-/// The PATH the user's own shell on this computer reported last. A shell
-/// with administrator rights starts with root's, and looks here after it.
-static USER_PATH: Mutex<Option<String>> = Mutex::new(None);
-
 impl Session {
     pub fn open(
         target: SessionTarget,
@@ -689,15 +685,13 @@ impl State {
             let sessions = services.sessions.clone();
             let opened = match target {
                 SessionTarget::Local => {
-                    // On a Mac programs the user installed are often in folders
-                    // root's PATH leaves out. Linux keeps root's PATH short on
-                    // purpose, so it is left alone there.
-                    let more_path = (admin && cfg!(target_os = "macos")).then(|| USER_PATH.lock().clone()).flatten();
+                    // A shell with administrator rights looks for programs
+                    // where root does, and nowhere else: folders of the
+                    // user's, like Homebrew's, can be changed by any program.
                     let options = ShellOptions {
                         dir: start_dir.as_deref(),
                         marks: token.as_deref(),
                         admin,
-                        more_path: more_path.as_deref(),
                     };
                     if admin {
                         sessions.open_local_admin(size, options, move |_| sink).await
@@ -936,9 +930,6 @@ impl State {
                 blocks.list.push(Block::new(command, blocks.cwd.clone(), branch, BlockState::Accepted, fresh));
             }
             Mark::Path(path) => {
-                if !self.admin && matches!(self.target, SessionTarget::Local) {
-                    *USER_PATH.lock() = Some(path.clone());
-                }
                 blocks.path = Some(path);
                 return;
             }

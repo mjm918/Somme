@@ -45,13 +45,14 @@ pub fn use_test_sudo(program: Option<PathBuf>) {
 }
 
 /// The system's own `sudo`, by its full path: a program of that name put
-/// earlier in PATH must never get the password.
+/// earlier in PATH must never get the password. Only folders that are
+/// root's on every system: `/usr/local/bin` is the user's on many Macs.
 #[cfg(unix)]
 fn sudo_program() -> PathBuf {
     if let Some(test) = TEST_SUDO.lock().ok().and_then(|sudo| sudo.clone()) {
         return test;
     }
-    ["/usr/bin/sudo", "/bin/sudo", "/usr/local/bin/sudo"]
+    ["/usr/bin/sudo", "/bin/sudo"]
         .into_iter()
         .map(PathBuf::from)
         .find(|path| path.is_file())
@@ -108,8 +109,8 @@ fn root_command(options: &ShellOptions<'_>) -> (CommandBuilder, Option<PathBuf>,
     });
     match &dir {
         Some(dir) => {
-            // Root is handed the script itself, and the shell and the path
-            // as words: nothing it runs or trusts is a file of the user's.
+            // Root is handed the script itself, and the shell as a word:
+            // nothing it runs or trusts is a file of the user's.
             cmd.arg("/bin/sh");
             cmd.arg("-c");
             cmd.arg(crate::root_start::BOOT);
@@ -117,7 +118,6 @@ fn root_command(options: &ShellOptions<'_>) -> (CommandBuilder, Option<PathBuf>,
             cmd.arg(dir);
             cmd.arg(crate::root_start::digest());
             cmd.arg(&shell);
-            cmd.arg(options.more_path.filter(|path| !path.contains('\n')).unwrap_or_default());
             // This computer's message of the day is not shown again.
             cmd.arg("quiet");
         }
@@ -351,7 +351,6 @@ pub fn run_admin_helper(args: &[String]) -> i32 {
                 dir: hello.dir.as_deref().map(Path::new),
                 marks: hello.marks.as_deref(),
                 admin: true,
-                more_path: None,
             };
             NativePtyGateway.spawn(TermSize { cols: hello.cols.max(2), rows: hello.rows.max(2) }, options, sink)
         })

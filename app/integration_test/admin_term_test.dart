@@ -89,6 +89,11 @@ void main() {
     expect(term.frame!.admin, isTrue);
     expect(term.frame!.atPrompt, isFalse);
     await shot(tester, 'admin-2-password');
+    // While the password is asked, a script from elsewhere goes nowhere:
+    // typed into the question, the right password after it would be wrong.
+    expect(term.run('echo sneaked-in'), isFalse);
+    term.insert('echo sneaked-in');
+    await settle(tester, 400);
     rs.termSend(id: term.id, bytes: utf8.encode('open sesame\r'));
     await waitUntil(tester, () => term.frame?.atPrompt ?? false, seconds: 60, why: "the administrator's prompt");
     await settle(tester, 800);
@@ -170,5 +175,19 @@ void main() {
     await settle(tester, 400);
     expect(find.byKey(const Key('admin-band')), findsNothing);
     await shot(tester, 'admin-5-plain-again');
+
+    // Typing in all panes leaves the administrator's out, both ways: what
+    // is typed there may be the password.
+    work.show(tab);
+    await settle(tester, 400);
+    work.split(Axis.horizontal);
+    await settle(tester, 800);
+    expect(tab.panes.length, 2);
+    final beside = tab.panes.firstWhere((p) => p != term);
+    expect(beside.admin, isFalse);
+    tab.toggleBroadcast();
+    expect(tab.broadcast, isTrue);
+    expect(tab.mirrors(term), isEmpty);
+    expect(tab.mirrors(beside), isEmpty);
   });
 }

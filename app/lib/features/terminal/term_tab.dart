@@ -297,9 +297,10 @@ class TermTab extends WorkTab {
 
   bool get isSplit => root is PaneSplit;
 
-  /// The other terminals, when typing goes to all of them. Never one with
-  /// administrator rights: what is typed elsewhere must not run as root.
-  List<int> mirrors(TermController from) => _broadcast
+  /// The other terminals, when typing goes to all of them. One with
+  /// administrator rights is left out both ways: what is typed elsewhere
+  /// must not run as root, and what is typed in it may be the password.
+  List<int> mirrors(TermController from) => _broadcast && !from.admin
       ? [
           for (final p in panes)
             if (p != from && !p.admin) p.id,

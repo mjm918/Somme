@@ -108,7 +108,7 @@ async fn the_password_is_asked_in_the_terminal_and_the_hooks_load_after() {
     pty::use_test_sudo(Some(sudo));
 
     let size = TermSize { cols: 80, rows: 24 };
-    let options = ShellOptions { dir: Some(home), marks: Some("t0k3n"), admin: true, more_path: Some("/opt/somme-test/bin") };
+    let options = ShellOptions { dir: Some(home), marks: Some("t0k3n"), admin: true };
 
     // The password is asked first. Nothing of the shell shows before it.
     let out = Arc::new(Collect::default());
@@ -125,7 +125,8 @@ async fn the_password_is_asked_in_the_terminal_and_the_hooks_load_after() {
     assert_eq!(std::fs::metadata(folder).unwrap().permissions().mode() & 0o777, 0o700);
     assert_eq!(std::fs::metadata(folder.join("token")).unwrap().permissions().mode() & 0o777, 0o600);
     assert_eq!(std::fs::read_to_string(folder.join("token")).unwrap(), "t0k3n\n");
-    // The shell and the path go to root as words, not as files it would trust.
+    // The shell goes to root as a word, not as a file it would trust, and
+    // no folder to look for programs in is handed over at all.
     assert!(!folder.join("shell").exists() && !folder.join("path").exists());
     let running = Command::new("ps").args(["-axww", "-o", "args="]).output().unwrap();
     assert!(!String::from_utf8_lossy(&running.stdout).contains("t0k3n"), "the secret shows in the list of programs");
@@ -137,9 +138,6 @@ async fn the_password_is_asked_in_the_terminal_and_the_hooks_load_after() {
     // Loaded, so the folder is gone.
     assert!(out.wait_until(|| start_folders(&tmp).is_empty()).await, "the start folder stayed");
 
-    // The user's programs are still found, after the system's own.
-    terminal.write(b"echo path=$PATH\r").await.unwrap();
-    assert!(out.wait_for(":/opt/somme-test/bin\r\n").await, "{:?}", out.text());
     // Programs started from the shell cannot read the secret.
     terminal.write(b"echo token=${SOMME_MARK_TOKEN-none}\r").await.unwrap();
     assert!(out.wait_for("token=none\r\n").await, "secret leaked: {:?}", out.text());

@@ -63,9 +63,22 @@ class TermController extends ChangeNotifier {
   /// goes, without running it.
   void Function(String text)? inserter;
 
+  /// Set by the view that shows this terminal: puts text in the command
+  /// box and nowhere else. It answers false when the box is not showing,
+  /// as a program has the keyboard.
+  bool Function(String text)? boxer;
+
   /// Puts text where the keyboard types: the command box at a prompt, the
   /// running program else.
+  ///
+  /// With administrator rights it goes to the command box or nowhere. A
+  /// program that runs as root, or the password question, never gets text
+  /// from a click elsewhere.
   void insert(String text) {
+    if (admin) {
+      _toBox(text);
+      return;
+    }
     final put = inserter;
     if (put != null) {
       put(text);
@@ -85,9 +98,16 @@ class TermController extends ChangeNotifier {
   /// when what goes to one goes to all of them. Empty with broadcast off.
   List<int> Function()? mirrors;
 
-  /// Says that a script waits in an administrator terminal's box. Set by
-  /// the app, which shows it as a note.
-  static void Function()? saysItWaits;
+  /// Shows a note about an administrator terminal. Set by the app.
+  static void Function(String note, {bool bad})? says;
+
+  /// Puts text in an administrator terminal's box. False, with a note,
+  /// when the box is not showing: nothing was sent.
+  bool _toBox(String text) {
+    if (boxer?.call(text) ?? false) return true;
+    says?.call('This terminal has administrator rights and is busy, so nothing was sent to it.', bad: true);
+    return false;
+  }
 
   /// Runs a script, as if it was typed and Enter pressed. With broadcast
   /// on, it runs in the tab's other terminals too.
@@ -97,8 +117,7 @@ class TermController extends ChangeNotifier {
   /// and this answers false.
   bool run(String script) {
     if (admin) {
-      insert(script);
-      saysItWaits?.call();
+      if (_toBox(script)) says?.call('This terminal has administrator rights, so the script waits in the box. Press Enter to run it.');
       return false;
     }
     rs.termRun(id: id, text: script);

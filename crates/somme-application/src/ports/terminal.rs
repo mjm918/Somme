@@ -53,9 +53,6 @@ pub struct ShellOptions<'a> {
     /// itself: `sudo` for the password in the terminal, Windows with its own
     /// question. Somme never sees or keeps the password.
     pub admin: bool,
-    /// Folders to look for programs in after the administrator's own, as
-    /// PATH writes them, so what the user installed is still found.
-    pub more_path: Option<&'a str>,
 }
 
 /// Shells on the user's other computers, signed in to the same account.

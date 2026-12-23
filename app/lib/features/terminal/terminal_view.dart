@@ -251,6 +251,7 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
     term.focusAsk.addListener(_askedFocus);
     term.phase.addListener(_phaseChanged);
     term.inserter = _insertText;
+    term.boxer = _intoBox;
     term.commander = _command;
     // Scrolling moves the text away from under the mouse.
     _scroll.addListener(_clearLink);
@@ -292,6 +293,7 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
     term.focusAsk.removeListener(_askedFocus);
     term.phase.removeListener(_phaseChanged);
     if (term.inserter == _insertText) term.inserter = null;
+    if (term.boxer == _intoBox) term.boxer = null;
     if (term.commander == _command) term.commander = null;
     core.look.removeListener(term.lookChanged);
     askAi.removeListener(_repaint);
@@ -1464,20 +1466,27 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
   /// program else. With `mirror`, also in the panes that get what is typed.
   void _insertText(String text, {bool mirror = true}) {
     if (text.isEmpty || !mounted) return;
-    if (_boxWanted) {
-      final sel = _box.selection;
-      final old = _box.text;
-      final from = sel.isValid ? sel.start : old.length, to = sel.isValid ? sel.end : old.length;
-      _box.value = TextEditingValue(
-        text: old.replaceRange(from, to, text),
-        selection: TextSelection.collapsed(offset: from + text.length),
-      );
-      _boxFocus.requestFocus();
-    } else {
+    if (!_intoBox(text)) {
       rs.termPaste(id: id, text: text);
       if (mirror) _mirror((other) => rs.termPaste(id: other, text: text));
       _typed();
     }
+  }
+
+  /// Puts text in the command box, and only there. False when the box is
+  /// not showing: a program has the keyboard, and gets nothing.
+  bool _intoBox(String text) {
+    if (!mounted || !_boxWanted) return false;
+    if (text.isEmpty) return true;
+    final sel = _box.selection;
+    final old = _box.text;
+    final from = sel.isValid ? sel.start : old.length, to = sel.isValid ? sel.end : old.length;
+    _box.value = TextEditingValue(
+      text: old.replaceRange(from, to, text),
+      selection: TextSelection.collapsed(offset: from + text.length),
+    );
+    _boxFocus.requestFocus();
+    return true;
   }
 
   void _copyText(String? text, String said) {

@@ -34,7 +34,7 @@ fn start_command(dir: &str, root: bool) -> String {
     }
     format!(
         "if [ \"$(id -u)\" = 0 ]; then exec {start}; fi; \
-         if command -v sudo >/dev/null 2>&1; then exec sudo -H /bin/sh -c '{boot}' somme '{dir}' {digest} \"$SHELL\" '' ''; fi; \
+         if command -v sudo >/dev/null 2>&1; then exec sudo -H /bin/sh -c '{boot}' somme '{dir}' {digest} \"$SHELL\" ''; fi; \
          rm -rf '{dir}'; echo 'This server has no sudo, so a root shell can not be opened.'; exit 1",
         boot = root_start::BOOT,
         digest = root_start::digest(),
@@ -132,7 +132,7 @@ mod tests {
         let root = start_command("/tmp/somme.Ab12", true);
         // Root is handed the script, the folder, the digest and the user's
         // shell. It is never told to run a file of the folder.
-        assert!(root.contains(&format!("exec sudo -H /bin/sh -c '{}' somme '/tmp/somme.Ab12' {} \"$SHELL\" '' ''; fi;", root_start::BOOT, root_start::digest())), "{root}");
+        assert!(root.contains(&format!("exec sudo -H /bin/sh -c '{}' somme '/tmp/somme.Ab12' {} \"$SHELL\" ''; fi;", root_start::BOOT, root_start::digest())), "{root}");
         assert!(!root.contains("sudo -H /bin/sh '/tmp/somme.Ab12/start'"), "{root}");
         // A user who is root already needs no sudo.
         assert!(root.starts_with("if [ \"$(id -u)\" = 0 ]; then exec /bin/sh '/tmp/somme.Ab12/start'; fi;"), "{root}");

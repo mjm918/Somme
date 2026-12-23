@@ -5,17 +5,12 @@ read -r SOMME_MARK_TOKEN < "$d/token"
 rm -f "$d/token"
 export SOMME_MARK_TOKEN SOMME_HOOKS_TMP="$d"
 
-# Started with administrator rights, the system may name another shell and
-# forget where the user's programs are. Both were written down before.
+# Started with administrator rights, the system may name another shell.
+# The user's was written down before. Where root looks for programs is
+# left as the system set it: folders of the user's are never added.
 if [ -r "$d/shell" ]; then
   read -r SHELL < "$d/shell"
   export SHELL
-fi
-if [ -r "$d/path" ]; then
-  read -r somme_more < "$d/path"
-  PATH="$PATH:$somme_more"
-  export PATH
-  unset somme_more
 fi
 
 # sshd prints its login messages only when no command starts the shell, so
