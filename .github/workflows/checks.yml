@@ -52,7 +52,7 @@ jobs:
       - name: Test the Windows shell
         if: runner.os == 'Windows'
         timeout-minutes: 10
-        run: cargo test --locked -p somme-infrastructure --lib -- pty ssh::hooks --nocapture
+        run: cargo test --locked -p somme-infrastructure --lib -- pty ssh::hooks root_start --nocapture
 
   # The shared core's own tests, then the whole app driven as a user would:
   # a real window, a real shell, stand-ins for everything on the network.

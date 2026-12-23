@@ -91,43 +91,49 @@ fn root_start_dir(token: &str) -> std::io::Result<PathBuf> {
 /// user's own kind, with root's own settings (`-H`): the user's settings
 /// were not written to run as root. Returns the folder it starts from, to
 /// delete when the shell ends, and whether the hooks will load.
+///
+/// Root is handed a script as a word (see `root_start`), and nothing it
+/// runs or trusts is a file of the user's: not the hooks as they lie in
+/// the user's folder, not a program from the user's PATH, not a shell
+/// from a folder of the user's.
 #[cfg(unix)]
 fn root_command(options: &ShellOptions<'_>) -> (CommandBuilder, Option<PathBuf>, bool) {
     let shell = shell_command().get_shell();
     let name = shell.rsplit('/').next().unwrap_or_default().to_owned();
     let mut cmd = CommandBuilder::new(sudo_program());
+    // Where `sudo` keeps the PATH it was started with, that is root's own.
+    cmd.env("PATH", crate::root_start::PATH);
     cmd.arg("-H");
     let hooked = matches!(name.as_str(), "zsh" | "bash");
     // The secret is read back as letters and digits only.
     let token = options.marks.filter(|token| hooked && !token.is_empty() && token.bytes().all(|b| b.is_ascii_alphanumeric()));
     let dir = token.and_then(|token| match root_start_dir(token) {
-        Ok(dir) => Some(dir),
+        Ok(dir) => Some((dir, crate::root_start::digest(token))),
         Err(err) => {
             tracing::warn!(%err, "could not write the shell hooks");
             None
         }
     });
+    cmd.arg("/bin/sh");
+    cmd.arg("-c");
+    cmd.arg(crate::root_start::BOOT);
+    cmd.arg("somme");
     match &dir {
-        Some(dir) => {
-            // Root is handed the script itself, and the shell as a word:
-            // nothing it runs or trusts is a file of the user's.
-            cmd.arg("/bin/sh");
-            cmd.arg("-c");
-            cmd.arg(crate::root_start::BOOT);
-            cmd.arg("somme");
+        Some((dir, digest)) => {
             cmd.arg(dir);
-            cmd.arg(crate::root_start::digest());
-            cmd.arg(&shell);
-            // This computer's message of the day is not shown again.
-            cmd.arg("quiet");
+            cmd.arg(digest);
         }
+        // Without the hooks the same script starts a plain shell.
         None => {
-            cmd.arg(&shell);
-            cmd.arg("-l");
+            cmd.arg("");
+            cmd.arg("");
         }
     }
+    cmd.arg(&shell);
+    // This computer's message of the day is not shown again.
+    cmd.arg("quiet");
     let hooks = dir.is_some();
-    (cmd, dir, hooks)
+    (cmd, dir.map(|(dir, _)| dir), hooks)
 }
 
 /// The current folder of a process, asked from the OS.

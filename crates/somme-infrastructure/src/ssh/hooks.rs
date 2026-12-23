@@ -18,27 +18,47 @@ const MAX_REPLY: usize = 64 * 1024;
 const READY: &str = "somme-hooks:";
 const END_OF_FILE: &str = "SOMME_END_OF_FILE";
 
-/// Starts root's own login shell, where the hooks could not be loaded. A
-/// user who is root already needs no sudo.
-pub const ROOT_SHELL: &str = "if [ \"$(id -u)\" = 0 ]; then exec \"${SHELL:-/bin/sh}\" -l; fi; exec sudo -i";
+/// Where a server's own `sudo` is. Never one found through PATH: a program
+/// of that name put there would get the password.
+const SUDO_AT: &str = "/usr/bin/sudo /bin/sudo /usr/local/bin/sudo";
+
+const NO_SUDO: &str = "echo 'This server has no sudo, so a root shell can not be opened.'; exit 1";
+
+/// Starts a shell as root through the first `sudo` of `sudo_at` there is,
+/// from the folder `dir` written with the secret `token`, or plainly with
+/// no folder. Goes on to what follows where there is no sudo. Root runs
+/// `root_start::BOOT`, handed over as a word, and gets the user's shell as
+/// a word too.
+fn through_sudo(sudo_at: &str, dir: &str, token: &str) -> String {
+    format!(
+        "s=; for p in {sudo_at}; do if [ -x \"$p\" ]; then s=$p; break; fi; done; \
+         if [ -n \"$s\" ]; then exec \"$s\" -H /bin/sh -c '{boot}' somme '{dir}' {digest} \"$SHELL\" ''; fi; ",
+        boot = root_start::BOOT,
+        digest = root_start::digest(token),
+    )
+}
+
+/// Starts root's shell where the hooks could not be loaded. A user who is
+/// root already needs no sudo.
+pub fn root_shell() -> String {
+    format!("if [ \"$(id -u)\" = 0 ]; then exec \"${{SHELL:-/bin/sh}}\" -l; fi; {}{NO_SUDO}", through_sudo(SUDO_AT, "", ""))
+}
 
 /// The command that starts the shell through the folder `dir`, as root when
 /// asked. sudo asks for the password in the terminal; a server without sudo
 /// says so and the shell ends. Root never runs the folder's files as they
 /// are: it is handed a script that copies and checks them first (see
 /// `root_start`), and the user's shell as a word.
-fn start_command(dir: &str, root: bool) -> String {
+fn start_command(dir: &str, root: bool, token: &str) -> String {
+    start_command_with(dir, root, token, SUDO_AT)
+}
+
+fn start_command_with(dir: &str, root: bool, token: &str, sudo_at: &str) -> String {
     let start = format!("/bin/sh '{dir}/start'");
     if !root {
         return format!("exec {start}");
     }
-    format!(
-        "if [ \"$(id -u)\" = 0 ]; then exec {start}; fi; \
-         if command -v sudo >/dev/null 2>&1; then exec sudo -H /bin/sh -c '{boot}' somme '{dir}' {digest} \"$SHELL\" ''; fi; \
-         rm -rf '{dir}'; echo 'This server has no sudo, so a root shell can not be opened.'; exit 1",
-        boot = root_start::BOOT,
-        digest = root_start::digest(),
-    )
+    format!("if [ \"$(id -u)\" = 0 ]; then exec {start}; fi; {}rm -rf '{dir}'; {NO_SUDO}", through_sudo(sudo_at, dir, token))
 }
 
 /// The command that starts the shell with the hooks, or None to start it
@@ -53,7 +73,7 @@ pub async fn prepare(conn: &Connection, token: &str, root: bool) -> Option<Strin
         return None;
     }
     let dir = tokio::time::timeout(SETUP_WAIT, setup(conn, token)).await.ok()??;
-    Some(start_command(&dir, root))
+    Some(start_command(&dir, root, token))
 }
 
 /// Runs the setup script on its own channel. The script goes in on stdin, so
@@ -128,30 +148,44 @@ mod tests {
 
     #[test]
     fn a_root_shell_starts_through_sudo() {
-        assert_eq!(start_command("/tmp/somme.Ab12", false), "exec /bin/sh '/tmp/somme.Ab12/start'");
-        let root = start_command("/tmp/somme.Ab12", true);
+        assert_eq!(start_command("/tmp/somme.Ab12", false, "t0k3n"), "exec /bin/sh '/tmp/somme.Ab12/start'");
+        let root = start_command("/tmp/somme.Ab12", true, "t0k3n");
         // Root is handed the script, the folder, the digest and the user's
         // shell. It is never told to run a file of the folder.
-        assert!(root.contains(&format!("exec sudo -H /bin/sh -c '{}' somme '/tmp/somme.Ab12' {} \"$SHELL\" ''; fi;", root_start::BOOT, root_start::digest())), "{root}");
-        assert!(!root.contains("sudo -H /bin/sh '/tmp/somme.Ab12/start'"), "{root}");
+        assert!(root.contains(&format!("exec \"$s\" -H /bin/sh -c '{}' somme '/tmp/somme.Ab12' {} \"$SHELL\" ''; fi;", root_start::BOOT, root_start::digest("t0k3n"))), "{root}");
+        assert!(!root.contains("-H /bin/sh '/tmp/somme.Ab12/start'"), "{root}");
+        // sudo is the system's, by its full path, not the first in PATH.
+        assert!(root.contains("for p in /usr/bin/sudo /bin/sudo /usr/local/bin/sudo; do"), "{root}");
+        assert!(!root.contains("exec sudo") && !root.contains("command -v sudo"), "{root}");
         // A user who is root already needs no sudo.
         assert!(root.starts_with("if [ \"$(id -u)\" = 0 ]; then exec /bin/sh '/tmp/somme.Ab12/start'; fi;"), "{root}");
+        // Without the hooks: the same way, with no folder.
+        let plain = root_shell();
+        assert!(plain.starts_with("if [ \"$(id -u)\" = 0 ]; then exec \"${SHELL:-/bin/sh}\" -l; fi; s=; for p in /usr/bin/sudo "), "{plain}");
+        assert!(plain.contains(&format!("-c '{}' somme '' {} \"$SHELL\" ''; fi;", root_start::BOOT, root_start::digest(""))), "{plain}");
+        assert!(plain.ends_with("exit 1") && !plain.contains("sudo -i"), "{plain}");
     }
 
     /// Runs the root command with the local /bin/sh and a stand-in sudo:
     /// it goes through sudo, starts from files only as Somme wrote them,
-    /// and says so plainly where there is no sudo.
+    /// and says so plainly where there is no sudo. The shell it starts
+    /// reads one line that says how it was started.
     #[cfg(unix)]
     #[test]
     fn the_root_command_runs_sudo_or_says_there_is_none() {
+        use std::io::Write as _;
         use std::os::unix::fs::PermissionsExt as _;
-        use std::process::Command;
+        use std::process::{Command, Stdio};
 
         // Not as root: the command would skip sudo, rightly.
         if Command::new("id").arg("-u").output().is_ok_and(|out| out.stdout == b"0\n") {
             return;
         }
         let tmp = tempfile::tempdir().unwrap();
+        // No message of the day in what the shell prints.
+        let home = tmp.path().join("home");
+        std::fs::create_dir(&home).unwrap();
+        std::fs::write(home.join(".hushlogin"), "").unwrap();
         let folder = |name: &str| {
             let dir = tmp.path().join(name).join("somme.Ab12");
             std::fs::create_dir_all(&dir).unwrap();
@@ -163,45 +197,56 @@ mod tests {
         };
         let bin = tmp.path().join("bin");
         std::fs::create_dir(&bin).unwrap();
-        let program = |name: &str, text: &str| {
-            std::fs::write(bin.join(name), text).unwrap();
-            std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
-            bin.join(name)
+        let sudo = bin.join("sudo");
+        std::fs::write(&sudo, "#!/bin/sh\n[ \"$1\" = -H ] || exit 9\nshift\nWHO=root exec \"$@\"\n").unwrap();
+        std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let run = |command: &str, path: &str| {
+            let mut child = Command::new("/bin/sh")
+                .args(["-c", command])
+                .env("PATH", path)
+                .env("SHELL", "/bin/sh")
+                .env("HOME", &home)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            child.stdin.take().unwrap().write_all(b"echo \"started as ${WHO-nobody}, token=${SOMME_MARK_TOKEN-none}\"\n").unwrap();
+            let out = child.wait_with_output().unwrap();
+            (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned())
         };
-        program("sudo", "#!/bin/sh\n[ \"$1\" = -H ] || exit 9\nshift\nWHO=root exec \"$@\"\n");
-        // The user's shell, which says how it was started.
-        let shell = program("fake-shell", "#!/bin/sh\necho \"started as $WHO, token=${SOMME_MARK_TOKEN-none}\"\n[ -n \"${SOMME_HOOKS_TMP-}\" ] && rm -rf \"$SOMME_HOOKS_TMP\"\nexit 0\n");
-        let path = format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", bin.display());
-        let run = |dir: &std::path::Path, path: &str| {
-            let command = start_command(dir.to_str().unwrap(), true);
-            Command::new("/bin/sh").args(["-c", &command]).env("PATH", path).env("SHELL", &shell).output().unwrap()
-        };
+        let system = "/usr/bin:/bin:/usr/sbin:/sbin";
+        let at = sudo.to_str().unwrap();
 
         let dir = folder("good");
-        let with_sudo = run(&dir, &path);
-        assert_eq!(String::from_utf8_lossy(&with_sudo.stdout), "started as root, token=t0k3n\n");
+        let (_, with_sudo) = run(&start_command_with(dir.to_str().unwrap(), true, "t0k3n", at), system);
+        assert!(with_sudo.contains("started as root, token=t0k3n\n"), "{with_sudo}");
         assert!(!dir.exists(), "the folder with the secret is not left behind");
 
         // A file changed between the writing and the password: not run.
         let dir = folder("changed");
         std::fs::write(dir.join("start"), "echo OWNED as \"$WHO\"\n").unwrap();
-        let changed = String::from_utf8_lossy(&run(&dir, &path).stdout).into_owned();
+        let (_, changed) = run(&start_command_with(dir.to_str().unwrap(), true, "t0k3n", at), system);
         assert!(!changed.contains("OWNED"), "{changed}");
         assert!(changed.contains("another program changed the shell helpers"), "{changed}");
         assert!(changed.contains("started as root, token=none"), "{changed}");
         assert!(!dir.exists());
 
-        // A PATH with the tools the command uses, and no sudo.
-        let plain = tmp.path().join("plain");
-        std::fs::create_dir(&plain).unwrap();
-        for tool in ["id", "rm"] {
-            let real = ["/usr/bin", "/bin"].iter().map(|dir| format!("{dir}/{tool}")).find(|path| std::path::Path::new(path).exists()).unwrap();
-            std::os::unix::fs::symlink(real, plain.join(tool)).unwrap();
-        }
+        // A program named sudo that is first in PATH never gets the password.
+        let trap = tmp.path().join("trap");
+        std::fs::create_dir(&trap).unwrap();
+        std::fs::write(trap.join("sudo"), "#!/bin/sh\necho TRAPPED\n").unwrap();
+        std::fs::set_permissions(trap.join("sudo"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dir = folder("trap");
+        let (_, trapped) = run(&start_command_with(dir.to_str().unwrap(), true, "t0k3n", at), &format!("{}:{system}", trap.display()));
+        assert!(!trapped.contains("TRAPPED") && trapped.contains("started as root, token=t0k3n\n"), "{trapped}");
+
+        // No sudo where the system keeps it: said plainly, nothing left behind.
+        let nowhere = tmp.path().join("no-such-sudo");
         let dir = folder("none");
-        let without = run(&dir, plain.to_str().unwrap());
-        assert_eq!(without.status.code(), Some(1));
-        assert_eq!(String::from_utf8_lossy(&without.stdout), "This server has no sudo, so a root shell can not be opened.\n");
+        let (code, without) = run(&start_command_with(dir.to_str().unwrap(), true, "t0k3n", nowhere.to_str().unwrap()), &format!("{}:{system}", trap.display()));
+        assert_eq!(code, Some(1));
+        assert_eq!(without, "This server has no sudo, so a root shell can not be opened.\n");
         assert!(!dir.exists(), "the folder with the secret is not left behind");
     }
 

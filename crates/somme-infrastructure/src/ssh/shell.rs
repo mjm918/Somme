@@ -35,8 +35,8 @@ impl SshTerminal {
             None => None,
         };
         let hooked = start.is_some();
-        // Root's shell without the hooks: the plain one sudo starts.
-        let start = start.or_else(|| root.then(|| hooks::ROOT_SHELL.to_owned()));
+        // Root's shell without the hooks: a plain one, through sudo.
+        let start = start.or_else(|| root.then(hooks::root_shell));
         let channel = conn
             .target()
             .channel_open_session()
