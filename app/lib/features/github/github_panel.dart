@@ -344,7 +344,7 @@ class _Row extends StatelessWidget {
         curve: Motion.smooth,
         margin: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
         padding: const EdgeInsets.fromLTRB(8, 7, 9, 8),
-        decoration: BoxDecoration(color: s.hovered ? t.f1 : t.f1.withValues(alpha: 0), borderRadius: BorderRadius.circular(8)),
+        decoration: BoxDecoration(color: s.hovered ? t.f1 : t.f1.withValues(alpha: 0), borderRadius: rounded(8)),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

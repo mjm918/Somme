@@ -24,7 +24,9 @@ import '../../widgets/menu.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/surfaces.dart';
+import '../../widgets/filled_icons.dart';
 import '../voice/voice.dart';
+import 'ask_ai.dart';
 import 'term_controller.dart';
 import 'term_tab.dart';
 import 'term_paint.dart';
@@ -144,6 +146,16 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
   /// The rest of a past command that starts with what is typed, in grey.
   String _ghost = '';
 
+  /// The question asked with `>` and what came back. Null when none shows.
+  Ask? _ask;
+
+  /// Esc on a line that starts with `>`: it goes to the shell as typed.
+  bool _asShell = false;
+
+  /// Earlier questions here that got a command, oldest first.
+  final _askTurns = <rs.AskTurn>[];
+  int _askRound = 0;
+
   /// Ways to finish the word being typed, listed over the command box.
   rs.CompletionDto? _choices;
   int _menuAt = -1;
@@ -229,6 +241,8 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
     _boxFocus.onKeyEvent = _onBoxKey;
     _boxFocus.addListener(_boxFocusChanged);
     _box.addListener(_boxChanged);
+    askAi.start();
+    askAi.addListener(_repaint);
     _findFocus.onKeyEvent = _onFindKey;
     _findInput.addListener(_findTyped);
     _pickFocus.onKeyEvent = _onPickKey;
@@ -280,6 +294,7 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
     if (term.inserter == _insertText) term.inserter = null;
     if (term.commander == _command) term.commander = null;
     core.look.removeListener(term.lookChanged);
+    askAi.removeListener(_repaint);
     _focus.dispose();
     _boxFocus.dispose();
     _box.dispose();
@@ -727,10 +742,13 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
     }
     if (event is KeyUpEvent || typingWord) return KeyEventResult.ignored;
     final key = event.logicalKey;
+    // The copy key copies an answer that shows, when nothing else is picked.
+    if (_askCopyKey(key)) return KeyEventResult.handled;
     if (_appKey(key, boxHasSelection: !_box.selection.isCollapsed) || _viewKey(key)) return KeyEventResult.handled;
     final keys = HardwareKeyboard.instance;
     final ctrl = keys.isControlPressed, shift = keys.isShiftPressed;
     if (key == LogicalKeyboardKey.escape && _cancelVoice()) return KeyEventResult.handled;
+    if (_askKey(key)) return KeyEventResult.handled;
     final menu = _choices;
     if (menu != null) {
       // The list of choices takes the keys that move through a list.
@@ -1023,7 +1041,23 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
 
   void _submit() {
     final text = _box.text;
-    if (text.trim().isEmpty) return;
+    if (text.trim().isEmpty) {
+      // Enter on an empty box takes the answer that shows.
+      final ask = _ask;
+      if (ask?.script != null) ask!.runsOnEnter ? _askRun() : _askToBox();
+      return;
+    }
+    if (_askMode) {
+      _askFor(text.substring(1));
+      return;
+    }
+    _send(text);
+  }
+
+  /// Runs what was typed, or an answer, as a command.
+  void _send(String text) {
+    _ask = null;
+    _askRound++;
     rs.termRun(id: id, text: text);
     _mirror((other) => rs.termRun(id: other, text: text));
     // The command may change folders, so names kept for hints are old.
@@ -1033,6 +1067,110 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
     _box.clear();
     _typed();
     _awaitCommand();
+  }
+
+  // -------------------------------------------------------------- ask AI
+
+  /// The box holds a question, not a command: it starts with `>` and
+  /// asking can work. Without AI set up, `>` is what it always was.
+  bool get _askMode => askAi.ready && !_asShell && _atPrompt && _box.text.startsWith('>');
+
+  /// The copy key, for the command in an answer. False when it is not that
+  /// key, or text is picked in the terminal: that is what it copies then.
+  bool _askCopyKey(LogicalKeyboardKey key) {
+    if (key != LogicalKeyboardKey.keyC || _ask?.script == null || _box.text.isNotEmpty || _hasSelection) return false;
+    final keys = HardwareKeyboard.instance;
+    final copies = os.isMac
+        ? keys.isMetaPressed && !keys.isControlPressed && !keys.isAltPressed && !keys.isShiftPressed
+        : keys.isControlPressed && keys.isShiftPressed && !keys.isAltPressed;
+    if (copies) _askCopy();
+    return copies;
+  }
+
+  /// Keys the question and its answer take. False for the rest.
+  bool _askKey(LogicalKeyboardKey key) {
+    final keys = HardwareKeyboard.instance;
+    // The list of past commands is open: its keys are its own.
+    if (_browse != null) return false;
+    if (_askMode) {
+      if (key == LogicalKeyboardKey.escape) {
+        // The line is for the shell after all, `>` and everything.
+        setState(() => _asShell = true);
+        return true;
+      }
+      // A question has no names to complete.
+      if (key == LogicalKeyboardKey.tab && !keys.isControlPressed && !keys.isMetaPressed && !keys.isAltPressed) return true;
+      return false;
+    }
+    final ask = _ask;
+    if (ask == null || _box.text.isNotEmpty) return false;
+    if (key == LogicalKeyboardKey.escape) {
+      _askClose();
+      return true;
+    }
+    if (ask.script == null) return false;
+    if (key == LogicalKeyboardKey.tab && !keys.isShiftPressed && !keys.isControlPressed && !keys.isMetaPressed && !keys.isAltPressed) {
+      _askToBox();
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _askFor(String question) async {
+    question = question.trim();
+    if (question.isEmpty) return;
+    final round = ++_askRound;
+    final ask = Ask(question);
+    final clock = Stopwatch()..start();
+    // Up brings the question back, as it does a command.
+    _ran.add(_Past('>$question', DateTime.now().millisecondsSinceEpoch ~/ 1000));
+    _browse = null;
+    _box.clear();
+    setState(() => _ask = ask);
+    try {
+      final answer = await rs.termAsk(id: id, question: question, before: List.of(_askTurns));
+      if (!mounted || round != _askRound) return;
+      ask
+        ..answer = answer
+        ..took = clock.elapsed;
+      if (answer.script.isNotEmpty) {
+        _askTurns.add(rs.AskTurn(question: question, script: answer.script));
+        if (_askTurns.length > 3) _askTurns.removeAt(0);
+      }
+    } on Object catch (e) {
+      if (!mounted || round != _askRound) return;
+      ask.error = sayError(e);
+    }
+    _repaint();
+  }
+
+  void _askClose() {
+    _askRound++;
+    setState(() => _ask = null);
+  }
+
+  void _askRun() {
+    final script = _ask?.script;
+    if (script == null || !_atPrompt) return;
+    _send(script);
+    _repaint();
+  }
+
+  void _askToBox() {
+    final script = _ask?.script;
+    if (script == null) return;
+    _askRound++;
+    _ask = null;
+    _setBox(script);
+    _boxFocus.requestFocus();
+    _repaint();
+  }
+
+  void _askCopy() => _copyText(_ask?.script, 'Command copied');
+
+  void _askAgain() {
+    final question = _ask?.question;
+    if (question != null) unawaited(_askFor(question));
   }
 
   /// Keys go to the shell from now on, until it starts the command or is
@@ -1091,6 +1229,15 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
     _ghost = '';
     // Typing ends a walk through the past commands.
     _browse = null;
+    if (!text.startsWith('>')) _asShell = false;
+    if (_askMode) {
+      // A question is not a command: no past commands or folders fit it.
+      _choices = null;
+      _menuAt = -1;
+      _hintTimer?.cancel();
+      _repaint();
+      return;
+    }
     if (text.trim().isNotEmpty && !text.contains('\n')) {
       for (final command in _pastCommands().reversed) {
         if (command.length > text.length && command.startsWith(text) && !command.substring(text.length).contains('\n')) {
@@ -2040,7 +2187,7 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   color: pane.bg,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: rounded(12),
                   border: Border.all(color: _paned && widget.active ? tk.accent.withValues(alpha: .55) : tk.cardRim, width: _paned && widget.active ? 1 : .5),
                   boxShadow: tk.dark
                       ? const [BoxShadow(color: Color(0x33000000), blurRadius: 18, offset: Offset(0, 6))]
@@ -2052,10 +2199,11 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
                 child: LayoutBuilder(
                   builder: (context, box) {
                     // The bar that names a pane takes its room from the grid.
-                    _fit(Size(box.maxWidth, box.maxHeight - (_paned ? _paneBarH : 0)), m);
+                    _fit(Size(box.maxWidth, box.maxHeight - (_paned ? _paneBarH : 0) - (term.admin ? _adminBandH : 0)), m);
                     return Column(
                       children: [
                         if (_paned) _PaneBar(tab: widget.tab!, term: term, pane: pane, active: widget.active),
+                        if (term.admin) _AdminBand(pane: pane, server: !term.local),
                         Expanded(
                           child: Stack(
                             children: [
@@ -2164,7 +2312,7 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: tk.accent.withValues(alpha: .10),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: rounded(12),
                       border: Border.all(color: tk.accent.withValues(alpha: .8), width: 2),
                     ),
                   ),
@@ -2330,6 +2478,8 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
     final closed = f.status == rs.StatusKind.closed;
     final input = f.atPrompt;
     final status = TextStyle(fontSize: 12 * context.tk.uiScale, height: 1.2, color: pane.faint);
+    final asking = input && _askMode;
+    final ask = _ask;
     return AnimatedSize(
       duration: Motion.medium,
       curve: Motion.smooth,
@@ -2353,6 +2503,9 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
                         ? VoiceOffer(pane: pane, onClose: () => setState(() => _voiceOffer = false), onStart: _toggleVoice)
                         : const SizedBox(width: double.infinity),
                   ),
+                  // The answer to a question asked with `>`.
+                  if (ask != null && input)
+                    AskCard(ask: ask, pane: pane, mono: mono, onRun: _askRun, onBox: _askToBox, onCopy: _askCopy, onAgain: _askAgain, onClose: _askClose),
                   AnimatedSize(
                     duration: Motion.fast,
                     curve: Motion.smooth,
@@ -2370,7 +2523,15 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
                               children: [
                                 Padding(
                                   padding: EdgeInsets.only(top: (m.fontSize * 1.4 - 13) / 2, right: 7),
-                                  child: Icon(LucideIcons300.chevronRight, size: 13, color: _boxFocus.hasFocus ? pane.accent : pane.faint),
+                                  // A question shows the mark for asking, the same size, so nothing moves.
+                                  // With administrator rights the mark is root's #.
+                                  child: asking
+                                      ? FilledIcon(FilledShape.spark, size: 13, color: pane.accent)
+                                      : Icon(
+                                          term.admin ? LucideIcons300.hash : LucideIcons300.chevronRight,
+                                          size: 13,
+                                          color: _boxFocus.hasFocus ? pane.accent : pane.faint,
+                                        ),
                                 ),
                                 Expanded(
                                   child: Stack(
@@ -2425,6 +2586,16 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
                                     ],
                                   ),
                                 ),
+                                if (asking) ...[
+                                  const SizedBox(width: 12),
+                                  AskKey('↩', 'Ask', pane: pane),
+                                  const SizedBox(width: 12),
+                                  AskKey('esc', 'Run as shell', pane: pane),
+                                ] else if (askAi.ready && _box.text.isEmpty && ask == null) ...[
+                                  // An empty box says how to ask.
+                                  const SizedBox(width: 12),
+                                  AskKey('>', 'Ask AI', pane: pane),
+                                ],
                               ],
                             ),
                           )
@@ -2455,20 +2626,85 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
                   // Under the box: where it runs, and the mic at the end. A
                   // long folder can't push the box around. The chips stay
                   // while a command runs.
-                  _PromptLine(
-                    frame: f,
-                    pane: pane,
-                    mic: MicChip(term: id, pane: pane, offer: _voiceOffer, onTap: _toggleVoice),
-                    open: _pick,
-                    onPick: _togglePick,
-                    tree: widget.tab?.tree,
-                    onTree: _toggleTree,
-                    // Git on this computer reads the changes, so a server's are not shown.
-                    onChanges: term.local && f.cwd != null ? () => core.work.openChanges(f.cwd!) : null,
+                  Stack(
+                    children: [
+                      // Kept in place while a question is typed, so the box does not move.
+                      Visibility(
+                        visible: !asking,
+                        maintainSize: true,
+                        maintainAnimation: true,
+                        maintainState: true,
+                        child: _PromptLine(
+                          frame: f,
+                          pane: pane,
+                          mic: MicChip(term: id, pane: pane, offer: _voiceOffer, onTap: _toggleVoice),
+                          open: _pick,
+                          onPick: _togglePick,
+                          tree: widget.tab?.tree,
+                          onTree: _toggleTree,
+                          // Git on this computer reads the changes, so a server's are not shown.
+                          onChanges: term.local && f.cwd != null ? () => core.work.openChanges(f.cwd!) : null,
+                        ),
+                      ),
+                      // What leaves this computer with a question.
+                      if (asking)
+                        Positioned.fill(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              '${askAi.model} gets your question, the system, the shell and the folder path. Never your output.',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: status.copyWith(color: pane.dim),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ],
               ),
             ),
+    );
+  }
+}
+
+const _adminBandH = 28.0;
+
+/// Across the top of a terminal with administrator rights, so it is never
+/// taken for an ordinary one.
+class _AdminBand extends StatelessWidget {
+  const _AdminBand({required this.pane, required this.server});
+  final Pane pane;
+
+  /// The shell is root's on a server, not on this computer.
+  final bool server;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tk;
+    final style = TextStyle(fontSize: 12 * t.uiScale, height: 1.2, color: pane.fg.withValues(alpha: .92));
+    return Container(
+      key: const Key('admin-band'),
+      height: _adminBandH,
+      width: double.infinity,
+      color: pane.fill2,
+      padding: const EdgeInsets.symmetric(horizontal: _padX),
+      child: Row(
+        children: [
+          FilledIcon(FilledShape.shield, size: 12, color: pane.fg),
+          const SizedBox(width: 8),
+          Text(server ? 'Root' : 'Administrator', style: style.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              server ? 'Commands here can change the whole server.' : 'Commands here can change the whole computer.',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style.copyWith(color: pane.dim),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -2530,7 +2766,7 @@ class _BellState extends State<_Bell> with SingleTickerProviderStateMixin {
       opacity: _opacity,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: rounded(12),
           border: Border.all(color: tk.warn.withValues(alpha: .75), width: 2),
         ),
       ),
@@ -2585,7 +2821,7 @@ class _FindBar extends StatelessWidget {
         padding: const EdgeInsets.only(left: 10, right: 5),
         decoration: BoxDecoration(
           color: Color.alphaBlend(pane.fg.withValues(alpha: .08), pane.bg),
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: rounded(9),
           border: Border.all(color: pane.fg.withValues(alpha: .14), width: .5),
           boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 20, offset: Offset(0, 8))],
         ),
@@ -2696,7 +2932,7 @@ class _HistoryList extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: Color.alphaBlend(pane.fg.withValues(alpha: .07), pane.bg),
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: rounded(9),
             border: Border.all(color: pane.fg.withValues(alpha: .13), width: .5),
             boxShadow: const [BoxShadow(color: Color(0x47000000), blurRadius: 22, offset: Offset(0, 8))],
           ),
@@ -2724,7 +2960,7 @@ class _HistoryList extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 7),
                         decoration: BoxDecoration(
                           color: i == browse.at ? pane.accent.withValues(alpha: .30) : (s.hovered ? pane.fill2 : const Color(0x00000000)),
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: rounded(6),
                         ),
                         child: Row(
                           children: [
@@ -2801,7 +3037,7 @@ class _ChoiceList extends StatelessWidget {
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
                 color: Color.alphaBlend(pane.fg.withValues(alpha: .07), pane.bg),
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: rounded(9),
                 border: Border.all(color: pane.fg.withValues(alpha: .13), width: .5),
                 boxShadow: const [BoxShadow(color: Color(0x47000000), blurRadius: 22, offset: Offset(0, 8))],
               ),
@@ -2822,7 +3058,7 @@ class _ChoiceList extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 7),
                       decoration: BoxDecoration(
                         color: on ? pane.accent.withValues(alpha: .30) : (s.hovered ? pane.fill2 : const Color(0x00000000)),
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: rounded(6),
                       ),
                       child: Row(
                         children: [
@@ -2944,7 +3180,7 @@ class _PromptLine extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                         decoration: BoxDecoration(
                           color: treeOn ? pane.fill2 : (s.hovered ? pane.fill : const Color(0x00000000)),
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: rounded(6),
                         ),
                         child: Icon(LucideIcons300.folderTree, size: 12, color: treeOn ? pane.accent : pane.faint),
                       ),
@@ -3146,7 +3382,7 @@ class _PickPanel extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: Color.alphaBlend(pane.fg.withValues(alpha: .07), pane.bg),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: rounded(10),
           border: Border.all(color: pane.fg.withValues(alpha: .13), width: .5),
           boxShadow: const [BoxShadow(color: Color(0x47000000), blurRadius: 24, offset: Offset(0, 8))],
         ),
@@ -3207,7 +3443,7 @@ class _PickPanel extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           decoration: BoxDecoration(
                             color: i == at ? pane.accent.withValues(alpha: .26) : const Color(0x00000000),
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: rounded(6),
                           ),
                           child: Row(
                             children: [
@@ -3429,7 +3665,7 @@ class _MiniButtonState extends State<_MiniButton> {
             width: 20,
             height: 18,
             margin: const EdgeInsets.only(left: 2),
-            decoration: BoxDecoration(color: _hover ? widget.hover : widget.hover.withValues(alpha: 0), borderRadius: BorderRadius.circular(5)),
+            decoration: BoxDecoration(color: _hover ? widget.hover : widget.hover.withValues(alpha: 0), borderRadius: rounded(5)),
             child: Icon(widget.icon, size: 12, color: widget.color),
           ),
         ),
@@ -3495,7 +3731,7 @@ class _StatusCover extends StatelessWidget {
               Container(
                 width: 46,
                 height: 46,
-                decoration: BoxDecoration(color: pane.fill2, borderRadius: BorderRadius.circular(13)),
+                decoration: BoxDecoration(color: pane.fill2, borderRadius: rounded(13)),
                 child: Icon(failed ? LucideIcons300.unplug : LucideIcons300.server, size: 21, color: failed ? pane.bad : pane.dim),
               ).pop(origin: Alignment.center),
               const SizedBox(height: 14),

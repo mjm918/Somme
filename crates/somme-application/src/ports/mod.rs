@@ -21,4 +21,4 @@ pub use remote::{
     RemoteFs, RemoteHit, RootChange, ScriptOutput, SshGateway, StopNotifier, Tunnel,
 };
 pub use sync::{SyncGateway, SyncOutcome, SyncState, VaultData};
-pub use terminal::{DeviceGateway, OutputSink, PtyGateway, ShellOptions, TermSize, Terminal};
+pub use terminal::{DeviceGateway, OutputSink, PtyGateway, ShellOptions, StartingShell, TermSize, Terminal};

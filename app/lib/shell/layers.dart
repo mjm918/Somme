@@ -210,7 +210,7 @@ class _PromptSheetState extends State<_PromptSheet> {
                               Container(
                                 width: 34,
                                 height: 34,
-                                decoration: BoxDecoration(color: t.f2, borderRadius: BorderRadius.circular(9)),
+                                decoration: BoxDecoration(color: t.f2, borderRadius: rounded(9)),
                                 child: Icon(icon, size: 17, color: changed ? t.warn : t.accentText),
                               ),
                               const SizedBox(width: 12),

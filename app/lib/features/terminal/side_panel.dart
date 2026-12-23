@@ -205,7 +205,7 @@ class _SidePanelState extends State<SidePanel> {
                             duration: Motion.fast,
                             curve: Motion.smooth,
                             padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
-                            decoration: BoxDecoration(color: st.hovered ? t.f2 : t.f2.withValues(alpha: 0), borderRadius: BorderRadius.circular(7)),
+                            decoration: BoxDecoration(color: st.hovered ? t.f2 : t.f2.withValues(alpha: 0), borderRadius: rounded(7)),
                             child: Row(
                               children: [
                                 Icon(LucideIcons300.squareCode, size: 14, color: t.t3),
@@ -299,7 +299,7 @@ class _SidePanelState extends State<SidePanel> {
                             duration: Motion.fast,
                             curve: Motion.smooth,
                             padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
-                            decoration: BoxDecoration(color: st.hovered ? t.f2 : t.f2.withValues(alpha: 0), borderRadius: BorderRadius.circular(7)),
+                            decoration: BoxDecoration(color: st.hovered ? t.f2 : t.f2.withValues(alpha: 0), borderRadius: rounded(7)),
                             child: Row(
                               children: [
                                 Icon(LucideIcons300.clock, size: 14, color: t.t3),
@@ -388,7 +388,7 @@ class _SidePanelState extends State<SidePanel> {
               value: s.text(darkOnes ? 'darkTheme' : 'lightTheme', darkOnes ? defaultDark : defaultLight),
               height: 28,
               choices: [
-                for (final theme in appThemes)
+                for (final theme in [...appThemes, ...s.lookThemes])
                   if (theme.dark == darkOnes) Choice(theme.name, theme.name),
               ],
               onChanged: (v) => chooseAppTheme(v, dark: darkOnes),
@@ -418,7 +418,11 @@ class _SidePanelState extends State<SidePanel> {
             WSelect<String>(
               value: matching ? (core.look.theme?.name ?? '') : s.text('terminalTheme'),
               height: 28,
-              choices: [for (final name in _termThemes) Choice(name, name)],
+              // A look the user keeps brings its own scheme, under its name.
+              choices: [
+                for (final name in _termThemes) Choice(name, name),
+                if (core.look.theme?.name case final String own when matching && !_termThemes.contains(own)) Choice(own, own),
+              ],
               onChanged: chooseTermTheme,
             ),
             themesOf(!dark),

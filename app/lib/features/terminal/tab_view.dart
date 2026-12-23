@@ -253,7 +253,7 @@ class _HandleState extends State<_Handle> {
               curve: Motion.smooth,
               width: widget.across ? 2 : 36,
               height: widget.across ? 36 : 2,
-              decoration: BoxDecoration(color: on ? t.accent : t.accent.withValues(alpha: 0), borderRadius: BorderRadius.circular(1)),
+              decoration: BoxDecoration(color: on ? t.accent : t.accent.withValues(alpha: 0), borderRadius: rounded(1)),
             ),
           ),
         ),
@@ -291,7 +291,7 @@ class _AwayBar extends StatelessWidget {
                       curve: Motion.smooth,
                       constraints: const BoxConstraints(maxWidth: 240),
                       padding: const EdgeInsets.symmetric(horizontal: 9),
-                      decoration: BoxDecoration(color: s.hovered ? t.f3 : t.f1, borderRadius: BorderRadius.circular(7)),
+                      decoration: BoxDecoration(color: s.hovered ? t.f3 : t.f1, borderRadius: rounded(7)),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -332,7 +332,7 @@ class _AwayBar extends StatelessWidget {
                       curve: Motion.smooth,
                       constraints: const BoxConstraints(maxWidth: 200),
                       padding: const EdgeInsets.symmetric(horizontal: 9),
-                      decoration: BoxDecoration(color: s.hovered ? t.f3 : t.f1, borderRadius: BorderRadius.circular(7)),
+                      decoration: BoxDecoration(color: s.hovered ? t.f3 : t.f1, borderRadius: rounded(7)),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [

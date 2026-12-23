@@ -80,7 +80,7 @@ class _TrustState extends State<_Trust> {
       children: [
         Container(
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(8)),
+          decoration: BoxDecoration(color: t.f1, borderRadius: rounded(8)),
           child: SelectableText(_shown, style: t.code.copyWith(fontSize: 12, height: 1.6, color: t.tx)),
         ),
       ],

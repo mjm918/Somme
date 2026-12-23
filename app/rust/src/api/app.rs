@@ -247,6 +247,8 @@ fn pass_on(event: BackendEvent) {
 pub(crate) fn apply_terminal_theme(settings: &SettingsStore, app_theme: Option<&str>, app_is_dark: bool) {
     use somme_core::terminal::colors;
     let theme = settings.read(|s| {
+        // A look the user keeps brings its own terminal colors, by its name.
+        colors::set_looks(s.looks.iter().map(somme_core::looks::terminal_theme).collect());
         let app_theme = app_theme.unwrap_or(if app_is_dark { s.dark_theme.as_str() } else { s.light_theme.as_str() });
         colors::active_theme(s.terminal_matches_theme, &s.terminal_theme, app_theme, app_is_dark)
     });

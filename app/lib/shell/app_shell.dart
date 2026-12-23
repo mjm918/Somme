@@ -13,6 +13,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../core/core.dart';
 import '../core/work_tab.dart';
+import '../features/looks/looks.dart';
 import '../features/editor/editor_actions.dart';
 import '../features/editor/editor_model.dart' show EditorFile, EditorGroup;
 import '../features/editor/editor_pane.dart';
@@ -47,6 +48,7 @@ import '../features/vault/vault_screen.dart';
 import '../platform/platform_info.dart' as os;
 import '../src/rust/api/terminal.dart' as rs;
 import '../theme/tokens.dart';
+import '../widgets/filled_icons.dart';
 import '../widgets/controls.dart';
 import '../widgets/host_icon.dart';
 import '../widgets/menu.dart';
@@ -97,6 +99,7 @@ class AppShell extends StatelessWidget {
     return CallbackShortcuts(
       bindings: {
         os.appShortcut(LogicalKeyboardKey.keyT): work.openLocal,
+        os.appShortcut(LogicalKeyboardKey.keyT, alt: true): work.openAdmin,
         os.appShortcutMore(LogicalKeyboardKey.keyU): () => work.go(Section.automations),
         os.appShortcut(LogicalKeyboardKey.keyN): work.newEditor,
         os.appShortcutMore(LogicalKeyboardKey.keyN): work.newBoard,
@@ -216,6 +219,7 @@ class AppShell extends StatelessWidget {
                               ),
                             ),
                             const _SidePanelSlot(),
+                            const _LookChatSlot(),
                           ],
                         ),
                       ),
@@ -918,7 +922,7 @@ class _GroupHeadState extends State<_GroupHead> {
               padding: const EdgeInsets.only(left: 2, right: 8),
               decoration: BoxDecoration(
                 color: front != null ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)),
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: rounded(6),
               ),
               child: Row(
                 children: [
@@ -1075,7 +1079,7 @@ class NavRow extends StatelessWidget {
           curve: Motion.smooth,
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(color: selected ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: BorderRadius.circular(8)),
+          decoration: BoxDecoration(color: selected ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: rounded(8)),
           child: Row(
             children: [
               Icon(icon, size: 15, color: selected ? t.tx : t.t2),
@@ -1593,7 +1597,7 @@ class _CountButton extends StatelessWidget {
             height: 30,
             constraints: const BoxConstraints(minWidth: 30),
             padding: EdgeInsets.symmetric(horizontal: number != null && number > 0 ? 8 : 0),
-            decoration: BoxDecoration(color: on ? t.f2 : Colors.transparent, borderRadius: BorderRadius.circular(7)),
+            decoration: BoxDecoration(color: on ? t.f2 : Colors.transparent, borderRadius: rounded(7)),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
@@ -1675,10 +1679,11 @@ class _SidePanelSlot extends StatelessWidget {
     return ListenableBuilder(
       listenable: work,
       builder: (context, _) => ListenableBuilder(
-        listenable: Listenable.merge([core.settings, ?work.termTab?.shape]),
+        listenable: Listenable.merge([core.settings, lookChatOpen, ?work.termTab?.shape]),
         builder: (context, _) {
           final pane = work.pane;
-          if (pane == null || pane.replay || !core.settings.flag('sidePanel')) return const SizedBox.shrink();
+          // The look chat takes this place while it is open.
+          if (pane == null || pane.replay || lookChatOpen.value || !core.settings.flag('sidePanel')) return const SizedBox.shrink();
           // The room is taken at once, so the terminal is sized one time.
           // Only the panel itself slides in.
           return Padding(
@@ -1689,6 +1694,18 @@ class _SidePanelSlot extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The look chat, while it is open. It shows beside every page and tab, so
+/// a change can be seen wherever the user is.
+class _LookChatSlot extends StatelessWidget {
+  const _LookChatSlot();
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: lookChatOpen,
+    builder: (context, open, _) => open ? const Padding(padding: EdgeInsets.only(left: 6), child: LookChatPanel()) : const SizedBox.shrink(),
+  );
 }
 
 /// Closes a tab. Asks first when its terminals are still connected, if the
@@ -1783,6 +1800,7 @@ class _NewTabButton extends StatelessWidget {
       width: 216,
       items: [
         MenuEntry('Local Terminal', icon: LucideIcons300.squareTerminal, hint: os.appShortcutLabel('T'), onTap: work.openLocal),
+        MenuEntry('Admin Terminal', icon: LucideIcons300.shield, hint: os.appShortcutLabel('T', alt: true), onTap: work.openAdmin),
         // A terminal on another of your computers, in one click.
         for (final d in core.devices.others)
           MenuEntry(
@@ -2033,6 +2051,7 @@ class _TabChipState extends State<_TabChip> {
     final running = pane.blocks.where((block) => block.phase == rs.BlockPhase.running).lastOrNull?.command.trim();
     if (running != null && running.isNotEmpty) return running;
     if (tab.panes.length > 1) return '${tab.panes.length} terminals';
+    if (pane.admin) return 'Administrator';
     if (!pane.local) return 'Terminal';
     final title = frame?.title ?? '';
     // A shell's own title is mostly its folder, which the group shows.
@@ -2081,10 +2100,10 @@ class _TabChipState extends State<_TabChip> {
             decoration: widget.vertical
                 // In the list, as a Mac sidebar: the one in front softly
                 // filled, the others plain until the pointer is on them.
-                ? BoxDecoration(color: active ? t.f2 : (_dragging || s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: BorderRadius.circular(6))
+                ? BoxDecoration(color: active ? t.f2 : (_dragging || s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: rounded(6))
                 : BoxDecoration(
                     color: active || _dragging ? t.card : (s.hovered ? t.f2 : t.f1),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: rounded(8),
                     border: Border.all(color: active || _dragging ? t.cardRim : t.line),
                     boxShadow: active || _dragging
                         ? [
@@ -2116,6 +2135,11 @@ class _TabChipState extends State<_TabChip> {
                         rs.StatusKind.connecting => const PulseDot(size: 7),
                         rs.StatusKind.failed => Icon(LucideIcons300.circleAlert, size: 13, color: t.bad),
                         rs.StatusKind.closed => Icon(LucideIcons300.circleOff, size: 13, color: t.t3),
+                        // A shell with administrator rights says so before anything else.
+                        _ when pane.admin => Tooltip(
+                          message: 'Administrator rights',
+                          child: FilledIcon(FilledShape.shield, size: 13, color: onFill ? t.tx : t.t2),
+                        ),
                         _ => switch (pane.hostId == null ? null : core.library.host(pane.hostId)) {
                           final host? => HostGlyph(host, size: 13, plain: onFill ? t.tx : t.t2),
                           null => Icon(pane.local ? LucideIcons300.terminal : LucideIcons300.server, size: 13, color: onFill ? t.tx : t.t2),

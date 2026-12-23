@@ -214,7 +214,7 @@ class BlinkCaret extends StatelessWidget {
       width: 2,
       height: 14,
       margin: const EdgeInsets.only(left: 2),
-      decoration: BoxDecoration(color: t.accentText, borderRadius: BorderRadius.circular(1)),
+      decoration: BoxDecoration(color: t.accentText, borderRadius: rounded(1)),
     ).animate(onPlay: (c) => c.repeat(reverse: true)).fade(begin: 1, end: 0, duration: const Duration(milliseconds: 500), curve: Curves.easeInOut);
   }
 }

@@ -269,7 +269,7 @@ class _FileTab extends StatelessWidget {
                   curve: Motion.smooth,
                   height: 26,
                   padding: const EdgeInsets.only(left: 9, right: 4),
-                  decoration: BoxDecoration(color: active ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: BorderRadius.circular(7)),
+                  decoration: BoxDecoration(color: active ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: rounded(7)),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -310,7 +310,7 @@ class _FileTab extends StatelessWidget {
                                   builder: (context, c) => AnimatedContainer(
                                     duration: Motion.fast,
                                     curve: Motion.smooth,
-                                    decoration: BoxDecoration(color: c.hovered ? t.f3 : t.f3.withValues(alpha: 0), borderRadius: BorderRadius.circular(5)),
+                                    decoration: BoxDecoration(color: c.hovered ? t.f3 : t.f3.withValues(alpha: 0), borderRadius: rounded(5)),
                                     child: Icon(LucideIcons300.x, size: 11, color: c.hovered ? t.tx : t.t3),
                                   ),
                                 ),
@@ -1117,7 +1117,7 @@ class _JqRowState extends State<JqRow> {
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: jq.slurp ? t.accent.withValues(alpha: t.dark ? .26 : .16) : (s.hovered ? t.f2 : t.f2.withValues(alpha: 0)),
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: rounded(6),
                           ),
                           child: Text('All as one array', maxLines: 1, style: t.caption.copyWith(color: jq.slurp ? t.accentText : t.t2)),
                         ),

@@ -264,6 +264,9 @@ pub struct State {
     effects: Vec<Effect>,
     touched: bool,
     pub target: SessionTarget,
+    /// The shell has administrator rights: root's, through `sudo`, on this
+    /// computer or a server; an elevated one on Windows.
+    pub admin: bool,
     /// Where a local shell starts. Unset means the home folder.
     start_dir: Option<PathBuf>,
     pub status: Status,
@@ -344,9 +347,36 @@ pub fn next_block_id() -> u64 {
     NEXT_BLOCK.fetch_add(1, Ordering::Relaxed)
 }
 
+/// The PATH the user's own shell on this computer reported last. A shell
+/// with administrator rights starts with root's, and looks here after it.
+static USER_PATH: Mutex<Option<String>> = Mutex::new(None);
+
 impl Session {
     pub fn open(
         target: SessionTarget,
+        start_dir: Option<PathBuf>,
+        services: Arc<Services>,
+        settings: Arc<SettingsStore>,
+        watcher: Arc<dyn SessionWatcher>,
+    ) -> Self {
+        Self::start(target, false, start_dir, services, settings, watcher)
+    }
+
+    /// Like [`Session::open`], for a shell with administrator rights. The
+    /// system asks for them in the terminal; nothing of that is kept.
+    pub fn open_admin(
+        target: SessionTarget,
+        start_dir: Option<PathBuf>,
+        services: Arc<Services>,
+        settings: Arc<SettingsStore>,
+        watcher: Arc<dyn SessionWatcher>,
+    ) -> Self {
+        Self::start(target, true, start_dir, services, settings, watcher)
+    }
+
+    fn start(
+        target: SessionTarget,
+        admin: bool,
         start_dir: Option<PathBuf>,
         services: Arc<Services>,
         settings: Arc<SettingsStore>,
@@ -374,6 +404,7 @@ impl Session {
                 effects: Vec::new(),
                 touched: false,
                 target,
+                admin,
                 start_dir,
                 status: Status::Connecting,
                 started_at: Instant::now(),
@@ -464,6 +495,7 @@ impl State {
 
     pub fn host_label(&self) -> String {
         match &self.target {
+            SessionTarget::Local if self.admin => "Administrator".to_owned(),
             SessionTarget::Local => "Local Terminal".to_owned(),
             SessionTarget::Ssh { label, .. } | SessionTarget::Device { label, .. } | SessionTarget::Replay { label, .. } => {
                 label.clone()
@@ -645,6 +677,7 @@ impl State {
 
         let services = self.services.clone();
         let target = self.target.clone();
+        let admin = self.admin;
         let start_dir = self.start_dir.clone();
         let size = TermSize {
             cols: self.size.columns as u16,
@@ -656,13 +689,23 @@ impl State {
             let sessions = services.sessions.clone();
             let opened = match target {
                 SessionTarget::Local => {
+                    // On a Mac programs the user installed are often in folders
+                    // root's PATH leaves out. Linux keeps root's PATH short on
+                    // purpose, so it is left alone there.
+                    let more_path = (admin && cfg!(target_os = "macos")).then(|| USER_PATH.lock().clone()).flatten();
                     let options = ShellOptions {
                         dir: start_dir.as_deref(),
                         marks: token.as_deref(),
+                        admin,
+                        more_path: more_path.as_deref(),
                     };
-                    sessions.open_local(size, options, move |_| sink)
+                    if admin {
+                        sessions.open_local_admin(size, options, move |_| sink).await
+                    } else {
+                        sessions.open_local(size, options, move |_| sink)
+                    }
                 }
-                SessionTarget::Ssh { host_id, .. } => sessions.open_ssh(host_id, size, token.as_deref(), move |_| sink).await,
+                SessionTarget::Ssh { host_id, .. } => sessions.open_ssh(host_id, size, token.as_deref(), admin, move |_| sink).await,
                 SessionTarget::Device { id, .. } => sessions.open_device(&id, size, token.as_deref(), move |_| sink).await,
                 SessionTarget::Replay { .. } => unreachable!("replays never connect"),
             };
@@ -680,7 +723,10 @@ impl State {
                         if state.status == Status::Connecting {
                             state.status = Status::Connected;
                         }
-                        state.wait_for_hooks(services.sessions.has_hooks(id));
+                        // A shell with administrator rights asks for the password
+                        // first: the screen shows at once, and the blocks come
+                        // with the first prompt.
+                        state.wait_for_hooks(services.sessions.has_hooks(id) && !state.admin);
                         // The size may have changed while it was connecting.
                         if let Some(io) = &state.io {
                             let _ = io.send(Io::Resize(TermSize {
@@ -890,6 +936,9 @@ impl State {
                 blocks.list.push(Block::new(command, blocks.cwd.clone(), branch, BlockState::Accepted, fresh));
             }
             Mark::Path(path) => {
+                if !self.admin && matches!(self.target, SessionTarget::Local) {
+                    *USER_PATH.lock() = Some(path.clone());
+                }
                 blocks.path = Some(path);
                 return;
             }
@@ -1232,7 +1281,9 @@ impl State {
     }
 
     fn track_history(&mut self, bytes: &[u8]) {
-        if self.term().mode().contains(TermMode::ALT_SCREEN) {
+        // What is typed into a shell with administrator rights may be the
+        // password: none of it is kept. Its commands still come by the hooks.
+        if self.admin || self.term().mode().contains(TermMode::ALT_SCREEN) {
             return;
         }
         for &byte in bytes {

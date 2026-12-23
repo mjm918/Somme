@@ -3,11 +3,13 @@ import 'dart:io' show Platform, exit;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/core.dart';
 import 'features/agents/guard_layer.dart';
+import 'features/looks/looks.dart';
 import 'platform/native.dart';
 import 'platform/open_with.dart';
 import 'platform/platform_info.dart' show initWindowChrome;
@@ -73,6 +75,9 @@ class _SommeAppState extends State<SommeApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     core.settings.addListener(_syncLook);
+    // Somme Dark comes back by its keys from anywhere, whatever has the
+    // keyboard: the way out of a look gone wrong.
+    HardwareKeyboard.instance.addHandler(resetLookKey);
     _start();
   }
 
@@ -110,6 +115,7 @@ class _SommeAppState extends State<SommeApp> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     core.settings.removeListener(_syncLook);
+    HardwareKeyboard.instance.removeHandler(resetLookKey);
     super.dispose();
   }
 
@@ -123,6 +129,10 @@ class _SommeAppState extends State<SommeApp> with WidgetsBindingObserver {
         // animation picks up the new times.
         Motion.level = MotionLevel.named(s.text('motion', 'full'));
         Animate.defaultDuration = Motion.of(300);
+        // How round corners are follows the look. Set before anything is
+        // drawn again with the new theme.
+        final theme = s.theme(_system);
+        Shape.corner = theme.corners;
         return RepaintBoundary(
           key: appBoundaryKey,
           // Any use of the mouse counts as being here, for the idle lock.
@@ -135,7 +145,7 @@ class _SommeAppState extends State<SommeApp> with WidgetsBindingObserver {
               title: 'Somme',
               debugShowCheckedModeBanner: false,
               navigatorKey: navKey,
-              theme: sommeTheme(s.theme(_system), uiScale: s.uiFontSize / 14, mono: s.fontFamily, fontFamily: s.flag('fontEverywhere') ? s.fontFamily : null),
+              theme: sommeTheme(theme, uiScale: s.uiFontSize / 14, mono: s.fontFamily, fontFamily: s.fontEverywhere ? s.fontFamily : null),
               themeAnimationDuration: Motion.of(280),
               builder: (context, child) {
                 // Fades only and no motion also reach Flutter's own widgets.
@@ -144,7 +154,15 @@ class _SommeAppState extends State<SommeApp> with WidgetsBindingObserver {
                 final system = MediaQuery.of(context);
                 return MediaQuery(
                   data: system.copyWith(disableAnimations: system.disableAnimations || Motion.level.index >= MotionLevel.fades.index),
-                  child: WindowFrame(child: child ?? const SizedBox.shrink()),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      WindowFrame(child: child ?? const SizedBox.shrink()),
+                      // Over every page and sheet: a look on trial can
+                      // always be kept or undone.
+                      const Positioned(top: 46, left: 0, right: 0, child: Center(child: LookTrialBar())),
+                    ],
+                  ),
                 );
               },
               home: _Root(ready: _ready, error: _error),

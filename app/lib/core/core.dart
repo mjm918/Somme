@@ -33,6 +33,7 @@ import '../widgets/host_icon.dart' show HostProtocol;
 import '../src/rust/api/app.dart' as api;
 import '../src/rust/api/data.dart' as data;
 import '../src/rust/api/editor.dart' as ed;
+import '../src/rust/api/looks.dart' as looks_api;
 import '../src/rust/api/settings.dart' as rs;
 import '../src/rust/api/terminal.dart' as term;
 import '../theme/app_themes.dart';
@@ -83,6 +84,7 @@ class Core {
 
   /// [testDir] is for tests: all data stays in that folder.
   Future<void> start({String? testDir}) async {
+    TermController.saysItWaits = () => notes.show('This terminal has administrator rights, so the script waits in the box. Press Enter to run it.');
     testing = testDir != null;
     info = await api.start(testDir: testDir);
     // One stream for the whole life of the app. It is never cancelled.
@@ -340,14 +342,24 @@ class SettingsModel extends ChangeNotifier {
 
   /// The font the settings name. It follows the account, so it may come
   /// from a computer that has it when this one does not.
-  String get savedFont => text('fontFamily', 'JetBrains Mono');
+  String get savedFont {
+    final trying = trial?['font'];
+    return trying is String && trying.isNotEmpty ? trying : text('fontFamily', 'JetBrains Mono');
+  }
 
   /// The font to draw with: the saved one, or the one Somme carries when
   /// this computer does not have it.
   String get fontFamily => hasFont(savedFont) ? savedFont : 'JetBrains Mono';
-  double get fontSize => number('fontSize', 12);
-  double get uiFontSize => number('uiFontSize', 14);
-  double get lineHeight => number('lineHeight', 1.25);
+  double get fontSize => _trying('terminalTextSize', number('fontSize', 12));
+  double get uiFontSize => _trying('textSize', number('uiFontSize', 14));
+  double get lineHeight => _trying('lineSpacing', number('lineHeight', 1.25));
+
+  /// The terminal font is used for the whole app.
+  bool get fontEverywhere => trial?['fontEverywhere'] is bool ? trial!['fontEverywhere'] as bool : flag('fontEverywhere');
+
+  /// A number of the look on trial, or [saved] when none is tried or it
+  /// leaves that number alone.
+  double _trying(String name, double saved) => trial?[name] is num ? (trial![name] as num).toDouble() : saved;
 
   bool isDark(Brightness system) => switch (appearance) {
     'light' => false,
@@ -356,8 +368,146 @@ class SettingsModel extends ChangeNotifier {
   };
 
   AppTheme theme(Brightness system) {
+    final trying = _trialTheme;
+    if (trying != null) return trying;
     final dark = isDark(system);
-    return appThemeNamed(text(dark ? 'darkTheme' : 'lightTheme'), dark: dark);
+    return appThemeNamed(text(dark ? 'darkTheme' : 'lightTheme'), dark: dark, looks: lookThemes);
+  }
+
+  // ------------------------------------------------------------ looks
+
+  /// A look being tried. It shows everywhere, and nothing of it is saved
+  /// until it is kept.
+  Map<String, dynamic>? trial;
+  AppTheme? _trialTheme;
+
+  /// What a look may say beside its colors and shape. These are settings
+  /// of their own: keeping a look writes them there, and the look that is
+  /// kept holds colors and shape only.
+  static const lookExtras = ['textSize', 'terminalTextSize', 'lineSpacing', 'font', 'fontEverywhere'];
+
+  /// Looks one user may keep.
+  static const mostLooks = 60;
+
+  /// The looks the user keeps: made by chat or loaded from a file.
+  List<Map<String, dynamic>> get looks => [
+    if (_all['looks'] case final List all)
+      for (final look in all)
+        if (look is Map<String, dynamic>) look,
+  ];
+
+  Object? _lookThemesOf;
+  List<AppTheme> _lookThemes = const [];
+
+  /// The same looks, as themes.
+  List<AppTheme> get lookThemes {
+    final all = _all['looks'];
+    if (!identical(all, _lookThemesOf)) {
+      _lookThemesOf = all;
+      _lookThemes = [for (final look in looks) AppTheme.fromLook(look)];
+    }
+    return _lookThemes;
+  }
+
+  bool _lookNameTaken(String name) => appThemes.any((theme) => theme.name == name) || looks.any((look) => look['name'] == name);
+
+  /// [wanted], or that name with a number when a theme or another look has
+  /// it. A look that is being changed, [changing], keeps its own name.
+  String freeLookName(String wanted, {String? changing}) {
+    final own = wanted == changing && !appThemes.any((theme) => theme.name == wanted);
+    if (own || !_lookNameTaken(wanted)) return wanted;
+    for (var n = 2; ; n++) {
+      if (!_lookNameTaken('$wanted $n')) return '$wanted $n';
+    }
+  }
+
+  /// Shows [look] everywhere without saving it.
+  void tryLook(Map<String, dynamic> look) {
+    trial = look;
+    _trialTheme = AppTheme.fromLook(look);
+    notifyListeners();
+  }
+
+  /// Ends a trial. The saved look shows again.
+  void endTrial() {
+    if (trial == null) return;
+    trial = null;
+    _trialTheme = null;
+    notifyListeners();
+  }
+
+  /// Keeps the look on trial and uses it. Its text sizes and font become
+  /// the settings.
+  void keepTrial() {
+    final look = trial;
+    if (look == null) return;
+    final font = look['font'];
+    try {
+      useLook(
+        {
+          for (final field in look.entries)
+            if (!lookExtras.contains(field.key)) field.key: field.value,
+        },
+        more: {
+          // The terminal shows the look's own colors, as it did on trial.
+          'terminalMatchesTheme': true,
+          if (look['textSize'] is num) 'uiFontSize': look['textSize'],
+          if (look['terminalTextSize'] is num) 'fontSize': look['terminalTextSize'],
+          if (look['lineSpacing'] is num) 'lineHeight': look['lineSpacing'],
+          if (font is String && font.isNotEmpty && hasFont(font)) 'fontFamily': font,
+          if (look['fontEverywhere'] is bool) 'fontEverywhere': look['fontEverywhere'],
+        },
+      );
+    } on Object catch (e) {
+      // Not saved: the look stays on trial, to try again or go back.
+      core.notes.show('Could not keep the look: ${sayError(e)}', bad: true);
+      return;
+    }
+    trial = null;
+    _trialTheme = null;
+    notifyListeners();
+  }
+
+  /// Keeps [look] among the user's looks, in place of one with its name,
+  /// and uses it.
+  void useLook(Map<String, dynamic> look, {Map<String, dynamic> more = const {}}) {
+    final name = look['name'] is String ? look['name'] as String : 'My Look';
+    final dark = look['dark'] != false;
+    // "System" would show the other mode's theme when the look is not of
+    // the mode the computer is in now, and the look would seem lost.
+    final showsDark = isDark(WidgetsBinding.instance.platformDispatcher.platformBrightness);
+    final others = [
+      for (final other in looks)
+        if (other['name'] != name) other,
+    ];
+    set({
+      // The oldest go when there are more than anyone keeps by hand.
+      'looks': [...others.skip(others.length > mostLooks - 1 ? others.length - (mostLooks - 1) : 0), look],
+      dark ? 'darkTheme' : 'lightTheme': name,
+      if (appearance != 'system' || showsDark != dark) 'appearance': dark ? 'dark' : 'light',
+      ...more,
+    });
+  }
+
+  /// Takes a look the user keeps away. A mode that used it goes back to
+  /// Somme's own theme.
+  void deleteLook(String name) {
+    set({
+      'looks': [
+        for (final look in looks)
+          if (look['name'] != name) look,
+      ],
+      if (text('darkTheme') == name) 'darkTheme': defaultDark,
+      if (text('lightTheme') == name) 'lightTheme': defaultLight,
+    });
+  }
+
+  /// Somme Dark again, whatever look is in use or on trial: the way back
+  /// from a look gone wrong.
+  void resetLook() {
+    trial = null;
+    _trialTheme = null;
+    set({'appearance': 'dark', 'darkTheme': defaultDark, 'terminalMatchesTheme': true});
   }
 }
 
@@ -894,12 +1044,37 @@ class Workspace extends ChangeNotifier {
     }
   }
 
+  /// A new terminal on this computer with administrator rights. The system
+  /// asks for them itself: the password in the terminal, or Windows' own
+  /// question. With no `dir` it starts where the local shell used last is.
+  TermTab? openAdmin({String? dir}) {
+    try {
+      return _add(TermController(term.termOpenAdmin(dir: dir ?? _lastLocalDir()), label: 'Administrator', local: true, admin: true));
+    } on Object catch (e) {
+      core.notes.show(sayError(e), bad: true);
+      return null;
+    }
+  }
+
+  /// Connects to a host and opens root's shell there: the server's sudo
+  /// asks for the password in the terminal.
+  TermTab? openHostRoot(data.HostDto host) {
+    if (host.isFtp || !_hasUser(host)) return openHost(host);
+    try {
+      return _add(TermController(term.termOpenSshRoot(hostId: host.id, label: host.label), label: host.label, local: false, hostId: host.id, admin: true));
+    } on Object catch (e) {
+      core.notes.show(sayError(e), bad: true);
+      return null;
+    }
+  }
+
   /// The folder a local shell is in now: the tab in front first, then the
   /// newest tab back to the oldest.
   String? _lastLocalDir() {
     for (final tab in [?termTab, ...termTabs.toList().reversed]) {
       for (final pane in [tab.pane, ...tab.panes]) {
-        if (!pane.local) continue;
+        // Root's folders are not for the user's own shell.
+        if (!pane.local || pane.admin) continue;
         final dir = term.termCurrentDir(id: pane.id);
         if (dir != null) return dir;
       }
@@ -969,7 +1144,8 @@ class Workspace extends ChangeNotifier {
     final tab = last;
     if (tab != null) {
       show(tab);
-      // With broadcast on, it runs in the tab's other panes too.
+      // With broadcast on, it runs in the tab's other panes too. With
+      // administrator rights it waits in the box, and the pane says so.
       tab.pane.run(script);
       return;
     }
@@ -1238,6 +1414,8 @@ class Workspace extends ChangeNotifier {
     final pins = <data.PinnedTab>[];
     for (final tab in termTabs.where((t) => t.pinned)) {
       final first = tab.panes.first;
+      // A terminal with administrator rights is never opened again by itself.
+      if (first.admin) continue;
       if (first.hostId != null) {
         pins.add(data.PinnedTab(hostId: first.hostId));
       } else if (first.local) {
@@ -1345,10 +1523,23 @@ class TermLook extends ChangeNotifier {
   String _key = '';
 
   void use(AppTheme app, SettingsModel settings) {
-    final key = '${app.name}|${app.dark}|${settings['terminalMatchesTheme']}|${settings['terminalTheme']}';
+    final look = app.look;
+    // A look on trial is not in the settings, so its colors are handed
+    // over. A look that is kept is found there by its name.
+    final trying = look != null && identical(look, settings.trial);
+    final own = look == null ? '' : jsonEncode(look['terminal']);
+    final key = '${app.name}|${app.dark}|${settings['terminalMatchesTheme']}|${settings['terminalTheme']}|$trying|$own';
     if (key == _key && theme != null) return;
     _key = key;
-    theme = term.termUseAppTheme(appTheme: app.name, appIsDark: app.dark);
+    term.TermTheme? tried;
+    if (trying) {
+      try {
+        tried = looks_api.lookTry(look: jsonEncode(look));
+      } on Object {
+        // A look that can't be read leaves the terminal as it is saved.
+      }
+    }
+    theme = tried ?? term.termUseAppTheme(appTheme: app.name, appIsDark: app.dark);
     epoch++;
     notifyListeners();
   }

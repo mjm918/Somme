@@ -1,4 +1,6 @@
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -47,6 +49,13 @@ pub struct ShellOptions<'a> {
     /// Load Somme's shell hooks, which mark where each prompt and command
     /// starts. Each mark carries this secret, so program output cannot fake one.
     pub marks: Option<&'a str>,
+    /// Start the shell with administrator rights. The system asks for them
+    /// itself: `sudo` for the password in the terminal, Windows with its own
+    /// question. Somme never sees or keeps the password.
+    pub admin: bool,
+    /// Folders to look for programs in after the administrator's own, as
+    /// PATH writes them, so what the user installed is still found.
+    pub more_path: Option<&'a str>,
 }
 
 /// Shells on the user's other computers, signed in to the same account.
@@ -63,6 +72,9 @@ pub trait DeviceGateway: Send + Sync {
     ) -> Result<Arc<dyn Terminal>, GatewayError>;
 }
 
+/// A shell that is still being started.
+pub type StartingShell<'a> = Pin<Box<dyn Future<Output = Result<Arc<dyn Terminal>, GatewayError>> + Send + 'a>>;
+
 pub trait PtyGateway: Send + Sync {
     /// Starts the user's shell.
     fn spawn(
@@ -71,4 +83,13 @@ pub trait PtyGateway: Send + Sync {
         options: ShellOptions<'_>,
         sink: Arc<dyn OutputSink>,
     ) -> Result<Arc<dyn Terminal>, GatewayError>;
+
+    /// Starts the user's shell with administrator rights. Where the shell
+    /// asks for them itself in the terminal, this is `spawn` with
+    /// `options.admin`. Where the system asks first (Windows), it waits for
+    /// the user's answer.
+    fn spawn_admin<'a>(&'a self, size: TermSize, options: ShellOptions<'a>, sink: Arc<dyn OutputSink>) -> StartingShell<'a> {
+        let options = ShellOptions { admin: true, ..options };
+        Box::pin(std::future::ready(self.spawn(size, options, sink)))
+    }
 }

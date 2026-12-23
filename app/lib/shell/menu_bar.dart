@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../features/looks/looks.dart';
 import '../features/notes/note_sheet.dart';
 import '../core/core.dart';
 import '../features/board/board_tab.dart';
@@ -148,6 +149,7 @@ class AppMenuBar extends StatelessWidget {
                 PlatformMenuItemGroup(
                   members: [
                     item('New Tab', when(open, work.openLocal), key: cmd(LogicalKeyboardKey.keyT)),
+                    item('New Admin Terminal', when(open, work.openAdmin), key: cmd(LogicalKeyboardKey.keyT, alt: true)),
                     item('New Text Editor', when(open, work.newEditor), key: cmd(LogicalKeyboardKey.keyN)),
                     item('New Board', when(open, work.newBoard), key: cmd(LogicalKeyboardKey.keyN, shift: true)),
                     item('New Note', when(open, quickNote), key: cmd(LogicalKeyboardKey.keyN, alt: true)),
@@ -270,6 +272,12 @@ class AppMenuBar extends StatelessWidget {
                     item('Zoom In', when(tab != null, term(TermCommand.zoomIn)!), key: cmd(LogicalKeyboardKey.equal)),
                     item('Zoom Out', when(tab != null, term(TermCommand.zoomOut)!), key: cmd(LogicalKeyboardKey.minus)),
                     item('Actual Size', when(tab != null, term(TermCommand.zoomReset)!), key: cmd(LogicalKeyboardKey.digit0)),
+                  ],
+                ),
+                PlatformMenuItemGroup(
+                  members: [
+                    item('Change Look by Chat', when(open, openLookChat)),
+                    item('Reset Look to Somme Dark', resetLook, key: cmd(LogicalKeyboardKey.digit0, alt: true)),
                   ],
                 ),
                 const PlatformMenuItemGroup(members: [PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.toggleFullScreen)]),

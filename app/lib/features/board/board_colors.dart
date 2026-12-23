@@ -79,7 +79,7 @@ class _ColorPanelState extends State<ColorPanel> {
     return Container(
       decoration: BoxDecoration(
         color: t.pop,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: rounded(12),
         border: Border.all(color: t.popRim, width: .5),
         boxShadow: t.popShadow,
       ),
@@ -127,7 +127,7 @@ class _ColorPanelState extends State<ColorPanel> {
                 height: 26,
                 decoration: BoxDecoration(
                   color: _hsv.toColor(),
-                  borderRadius: BorderRadius.circular(7),
+                  borderRadius: rounded(7),
                   border: Border.all(color: t.line2, width: .5),
                 ),
               ),
@@ -145,7 +145,7 @@ class _ColorPanelState extends State<ColorPanel> {
                       contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                       filled: true,
                       fillColor: t.f1,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(7), borderSide: BorderSide.none),
+                      border: OutlineInputBorder(borderRadius: rounded(7), borderSide: BorderSide.none),
                     ),
                     onSubmitted: (v) {
                       final c = parseColor(v);
@@ -180,7 +180,7 @@ class _Segments extends StatelessWidget {
     return Container(
       height: 28,
       padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(color: t.f1, borderRadius: rounded(8)),
       child: Row(
         children: [
           for (final (i, label) in labels.indexed)
@@ -195,7 +195,7 @@ class _Segments extends StatelessWidget {
                   curve: Motion.smooth,
                   decoration: BoxDecoration(
                     color: i == index ? t.segOn : Colors.transparent,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: rounded(6),
                     boxShadow: i == index ? [BoxShadow(color: Colors.black.withValues(alpha: .12), blurRadius: 3, offset: const Offset(0, 1))] : null,
                   ),
                   alignment: Alignment.center,
@@ -235,7 +235,7 @@ class _SwatchRow extends StatelessWidget {
             width: 18,
             height: 18,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(5),
+              borderRadius: rounded(5),
               border: Border.all(color: t.line2),
             ),
             child: CustomPaint(painter: _Slash(t.bad)),
@@ -250,7 +250,7 @@ class _SwatchRow extends StatelessWidget {
             height: 18,
             decoration: BoxDecoration(
               color: Color(c),
-              borderRadius: BorderRadius.circular(5),
+              borderRadius: rounded(5),
               border: Border.all(color: Colors.black.withValues(alpha: .12), width: .5),
             ),
           ),
@@ -292,7 +292,7 @@ class _SatValue extends StatelessWidget {
           onPanDown: (d) => at(d.localPosition),
           onPanUpdate: (d) => at(d.localPosition),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: rounded(8),
             child: SizedBox(
               height: h,
               child: Stack(
@@ -353,7 +353,7 @@ class _HueStrip extends StatelessWidget {
                 Positioned.fill(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(7),
+                      borderRadius: rounded(7),
                       gradient: LinearGradient(colors: [for (var h = 0; h <= 360; h += 60) HSVColor.fromAHSV(1, h % 360 * 1.0, 1, 1).toColor()]),
                     ),
                   ),
@@ -403,7 +403,7 @@ class ColorWell extends StatelessWidget {
           curve: Motion.smooth,
           width: 30,
           height: 30,
-          decoration: BoxDecoration(color: s.hovered ? t.f1 : Colors.transparent, borderRadius: BorderRadius.circular(7)),
+          decoration: BoxDecoration(color: s.hovered ? t.f1 : Colors.transparent, borderRadius: rounded(7)),
           alignment: Alignment.center,
           child: Container(
             width: size,

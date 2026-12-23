@@ -140,6 +140,8 @@ pub struct Frame {
     /// Why it closed or failed, when it said.
     pub status_text: Option<String>,
     pub target: TargetKind,
+    /// The shell has administrator rights.
+    pub admin: bool,
     pub host_id: Option<String>,
     pub title: String,
     pub host_label: String,
@@ -416,6 +418,7 @@ pub fn frame(state: &State, from_block: usize, cursor: CursorShapeSetting, curso
         status,
         status_text,
         target,
+        admin: state.admin,
         host_id,
         title: state.title(),
         host_label: state.host_label(),

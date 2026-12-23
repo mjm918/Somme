@@ -364,7 +364,7 @@ class _GitHubDetailViewState extends State<GitHubDetailView> {
       ),
     );
     Widget card(List<Widget> children) => Container(
-      decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(color: t.f1, borderRadius: rounded(10)),
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
     );
@@ -591,7 +591,7 @@ class _GitHubDetailViewState extends State<GitHubDetailView> {
               duration: Motion.fast,
               curve: Motion.smooth,
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-              decoration: BoxDecoration(color: s.hovered ? t.f1 : t.f1.withValues(alpha: 0), borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(color: s.hovered ? t.f1 : t.f1.withValues(alpha: 0), borderRadius: rounded(8)),
               child: Row(
                 children: [
                   GhAvatar(commit.avatar, size: 20),
@@ -644,7 +644,7 @@ class _GitHubDetailViewState extends State<GitHubDetailView> {
                 duration: Motion.fast,
                 curve: Motion.smooth,
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-                decoration: BoxDecoration(color: s.hovered && url != null ? t.f1 : t.f1.withValues(alpha: 0), borderRadius: BorderRadius.circular(8)),
+                decoration: BoxDecoration(color: s.hovered && url != null ? t.f1 : t.f1.withValues(alpha: 0), borderRadius: rounded(8)),
                 child: Row(
                   children: [
                     Icon(icon, size: 14, color: color),
@@ -739,7 +739,7 @@ class _CommentCard extends StatelessWidget {
     final t = context.tk;
     final text = body?.trim() ?? '';
     return Container(
-      decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(color: t.f1, borderRadius: rounded(10)),
       padding: const EdgeInsets.fromLTRB(11, 9, 11, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -829,7 +829,7 @@ class _ReviewEntry extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 30, top: 7),
             child: Container(
-              decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(10)),
+              decoration: BoxDecoration(color: t.f1, borderRadius: rounded(10)),
               padding: const EdgeInsets.fromLTRB(11, 9, 11, 10),
               child: MarkdownText(review.body, html: true),
             ),
@@ -838,7 +838,7 @@ class _ReviewEntry extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 30, top: 7),
             child: Container(
-              decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(10)),
+              decoration: BoxDecoration(color: t.f1, borderRadius: rounded(10)),
               padding: const EdgeInsets.fromLTRB(11, 8, 11, 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1058,7 +1058,7 @@ class _LabelRow extends StatelessWidget {
       builder: (context, s) => Container(
         height: 26,
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(color: s.hovered ? t.accent : Colors.transparent, borderRadius: BorderRadius.circular(6)),
+        decoration: BoxDecoration(color: s.hovered ? t.accent : Colors.transparent, borderRadius: rounded(6)),
         child: Row(
           children: [
             Container(

@@ -9,16 +9,30 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'terminal.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `byte_offset`, `completion_dto`, `learn_system`, `listings`, `open`, `screen`, `session`, `shell_place`, `term_disk`, `theme_dto`, `utf16_offset`
+// These functions are ignored because they are not marked as `pub`: `ask_place`, `byte_offset`, `completion_dto`, `learn_system`, `listings`, `open_as`, `open`, `screen`, `session`, `shell_place`, `term_disk`, `theme_dto`, `utf16_offset`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Watcher`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `changed`, `clipboard`, `event`
 
 /// Starts the user's shell on this computer, in `dir` or the home folder.
 int termOpenLocal({String? dir}) => RustLib.instance.api.crateApiTerminalTermOpenLocal(dir: dir);
 
+/// Starts a shell on this computer with administrator rights, in `dir` or
+/// the home folder. The system asks for the rights itself: `sudo` for the
+/// password in the terminal, Windows with its own question. Somme never
+/// sees the password, and keeps nothing typed there.
+int termOpenAdmin({String? dir}) => RustLib.instance.api.crateApiTerminalTermOpenAdmin(dir: dir);
+
+/// For tests: shells with administrator rights start through `program`,
+/// a stand-in for `sudo`. A test can't give a real password.
+void termTestSudo({String? program}) => RustLib.instance.api.crateApiTerminalTermTestSudo(program: program);
+
 /// Connects to a saved host. The connection is made in the background; the
 /// frame's status says how it goes.
 int termOpenSsh({required String hostId, required String label}) => RustLib.instance.api.crateApiTerminalTermOpenSsh(hostId: hostId, label: label);
+
+/// Connects to a saved host and opens root's shell there: the server's
+/// `sudo` asks for the password in the terminal.
+int termOpenSshRoot({required String hostId, required String label}) => RustLib.instance.api.crateApiTerminalTermOpenSshRoot(hostId: hostId, label: label);
 
 /// Opens a shell on another of the user's computers. The other computer
 /// may ask its person first; the frame's status says how it goes.
@@ -193,6 +207,15 @@ Future<List<DroppedItem>> termDropSort({required List<String> paths}) => RustLib
 /// The command that makes the folder named by `word` the shell's folder.
 String termCdCommand({required String word}) => RustLib.instance.api.crateApiTerminalTermCdCommand(word: word);
 
+/// The model that answers questions typed after `>`. None when that can't
+/// work: AI or this use is off, or no LLM is ready.
+Future<String?> termAskModel() => RustLib.instance.api.crateApiTerminalTermAskModel();
+
+/// Asks the LLM for a command that does what `question` says, in terminal
+/// `id`. `before` are earlier questions there, oldest first. Nothing runs.
+Future<AskAnswer> termAsk({required int id, required String question, required List<AskTurn> before}) =>
+    RustLib.instance.api.crateApiTerminalTermAsk(id: id, question: question, before: before);
+
 /// Whether the shell is at its prompt, not running a program. Without
 /// Somme's hooks that is a guess: no full-screen program is open.
 bool termShellWaits({required int id}) => RustLib.instance.api.crateApiTerminalTermShellWaits(id: id);
@@ -205,6 +228,53 @@ Future<List<String>> termPlacePictures({required int id, required List<String> p
 /// Copies files and folders from this computer into the shell's folder on
 /// the server, or its home folder when the shell doesn't say where it is.
 Future<Uploaded> termUpload({required int id, required List<String> paths}) => RustLib.instance.api.crateApiTerminalTermUpload(id: id, paths: paths);
+
+/// The answer to a question typed after `>` in the command box.
+class AskAnswer {
+  /// The command. Empty when the model had none to give.
+  final String script;
+
+  /// What the model said in place of a command.
+  final String said;
+
+  /// It only looks and changes nothing, so Enter may run it.
+  final bool looksOnly;
+
+  /// What it does that is worth a read first. Empty when it only looks.
+  final String warning;
+  final String model;
+
+  const AskAnswer({required this.script, required this.said, required this.looksOnly, required this.warning, required this.model});
+
+  @override
+  int get hashCode => script.hashCode ^ said.hashCode ^ looksOnly.hashCode ^ warning.hashCode ^ model.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AskAnswer &&
+          runtimeType == other.runtimeType &&
+          script == other.script &&
+          said == other.said &&
+          looksOnly == other.looksOnly &&
+          warning == other.warning &&
+          model == other.model;
+}
+
+/// A question asked before in the same terminal, and the command it got.
+class AskTurn {
+  final String question;
+  final String script;
+
+  const AskTurn({required this.question, required this.script});
+
+  @override
+  int get hashCode => question.hashCode ^ script.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is AskTurn && runtimeType == other.runtimeType && question == other.question && script == other.script;
+}
 
 class BlockInfo {
   final int id;
@@ -402,6 +472,7 @@ class Frame {
   final StatusKind status;
   final String? statusText;
   final TargetKind target;
+  final bool admin;
   final String? hostId;
   final String title;
   final String hostLabel;
@@ -434,6 +505,7 @@ class Frame {
     required this.status,
     this.statusText,
     required this.target,
+    required this.admin,
     this.hostId,
     required this.title,
     required this.hostLabel,
@@ -468,6 +540,7 @@ class Frame {
       status.hashCode ^
       statusText.hashCode ^
       target.hashCode ^
+      admin.hashCode ^
       hostId.hashCode ^
       title.hashCode ^
       hostLabel.hashCode ^
@@ -504,6 +577,7 @@ class Frame {
           status == other.status &&
           statusText == other.statusText &&
           target == other.target &&
+          admin == other.admin &&
           hostId == other.hostId &&
           title == other.title &&
           hostLabel == other.hostLabel &&

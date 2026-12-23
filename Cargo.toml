@@ -4,6 +4,7 @@ members = [
     "crates/somme-domain",
     "crates/somme-application",
     "crates/somme-infrastructure",
+    "crates/somme-elevate",
     "crates/somme-ai",
     "crates/somme-automation",
     "crates/somme-patch",
@@ -29,6 +30,7 @@ rust-version = "1.88"
 somme-domain = { path = "crates/somme-domain" }
 somme-application = { path = "crates/somme-application" }
 somme-infrastructure = { path = "crates/somme-infrastructure" }
+somme-elevate = { path = "crates/somme-elevate" }
 somme-ai = { path = "crates/somme-ai" }
 somme-automation = { path = "crates/somme-automation" }
 somme-patch = { path = "crates/somme-patch" }

@@ -538,12 +538,12 @@ class _PaneViewState extends State<_PaneView> {
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: t.card,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: rounded(12),
           border: Border.all(color: t.cardRim, width: .5),
         ),
         // Drawn over the pane, so showing it moves nothing.
         foregroundDecoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: rounded(12),
           border: Border.all(color: _over ? t.accent : t.accent.withValues(alpha: 0), width: 1.5),
         ),
         child: Focus(
@@ -593,7 +593,7 @@ class _PaneViewState extends State<_PaneView> {
                     curve: Motion.smooth,
                     height: 28,
                     padding: const EdgeInsets.only(left: 8, right: 6),
-                    decoration: BoxDecoration(color: s.pressed ? t.f3 : (s.hovered ? t.f2 : t.f1), borderRadius: BorderRadius.circular(7)),
+                    decoration: BoxDecoration(color: s.pressed ? t.f3 : (s.hovered ? t.f2 : t.f1), borderRadius: rounded(7)),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -940,7 +940,7 @@ class _FileRowState extends State<_FileRow> {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
             color: on ? t.accent.withValues(alpha: t.dark ? .26 : .16) : (_hover ? t.f1 : Colors.transparent),
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: rounded(6),
           ),
           child: Row(
             children: [
@@ -998,7 +998,7 @@ class _DragChip extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(9, 6, 11, 6),
           decoration: BoxDecoration(
             color: t.pop,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: rounded(8),
             border: Border.all(color: t.popRim, width: .5),
             boxShadow: t.popShadow,
           ),
@@ -1110,7 +1110,7 @@ class _TreeViewState extends State<_TreeView> {
                 padding: EdgeInsets.only(left: 4 + depth * 14.0, right: 6),
                 decoration: BoxDecoration(
                   color: here ? t.accent.withValues(alpha: t.dark ? .26 : .16) : (s.hovered ? t.f1 : Colors.transparent),
-                  borderRadius: BorderRadius.circular(5),
+                  borderRadius: rounded(5),
                 ),
                 child: Row(
                   children: [
@@ -1237,7 +1237,7 @@ class _PlaceRow extends StatelessWidget {
         duration: Motion.fast,
         curve: Motion.smooth,
         padding: const EdgeInsets.fromLTRB(8, 7, 10, 7),
-        decoration: BoxDecoration(color: s.pressed ? t.f2 : (s.hovered ? t.f1 : Colors.transparent), borderRadius: BorderRadius.circular(9)),
+        decoration: BoxDecoration(color: s.pressed ? t.f2 : (s.hovered ? t.f1 : Colors.transparent), borderRadius: rounded(9)),
         child: Row(
           children: [
             host == null ? GlyphTile(icon: icon, size: 30, iconSize: 15) : HostTile(host!, size: 30),
@@ -1485,7 +1485,7 @@ class _TransferRowState extends State<_TransferRow> {
                   SizedBox(
                     width: 110,
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(2),
+                      borderRadius: rounded(2),
                       child: LinearProgressIndicator(value: job.size <= 0 ? null : job.fraction, minHeight: 4, backgroundColor: t.f2, color: t.accent),
                     ),
                   ),

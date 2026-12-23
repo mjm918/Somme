@@ -17,6 +17,7 @@ import 'api/editor.dart';
 import 'api/files.dart';
 import 'api/git.dart';
 import 'api/github.dart';
+import 'api/looks.dart';
 import 'api/lsp.dart';
 import 'api/notes.dart';
 import 'api/open_with.dart';
@@ -139,6 +140,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AsRoot dco_decode_as_root(dynamic raw);
+
+  @protected
+  AskAnswer dco_decode_ask_answer(dynamic raw);
+
+  @protected
+  AskTurn dco_decode_ask_turn(dynamic raw);
 
   @protected
   AutoChangedDto dco_decode_auto_changed_dto(dynamic raw);
@@ -576,6 +583,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<AiUseDto> dco_decode_list_ai_use_dto(dynamic raw);
 
   @protected
+  List<AskTurn> dco_decode_list_ask_turn(dynamic raw);
+
+  @protected
   List<AutoDryDto> dco_decode_list_auto_dry_dto(dynamic raw);
 
   @protected
@@ -699,6 +709,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LogDto> dco_decode_list_log_dto(dynamic raw);
 
   @protected
+  List<LookChange> dco_decode_list_look_change(dynamic raw);
+
+  @protected
+  List<LookTurn> dco_decode_list_look_turn(dynamic raw);
+
+  @protected
   List<LspEdit> dco_decode_list_lsp_edit(dynamic raw);
 
   @protected
@@ -784,6 +800,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LogDto dco_decode_log_dto(dynamic raw);
+
+  @protected
+  LookChange dco_decode_look_change(dynamic raw);
+
+  @protected
+  LookFile dco_decode_look_file(dynamic raw);
+
+  @protected
+  LookReply dco_decode_look_reply(dynamic raw);
+
+  @protected
+  LookTurn dco_decode_look_turn(dynamic raw);
 
   @protected
   LspEdit dco_decode_lsp_edit(dynamic raw);
@@ -1230,6 +1258,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AsRoot sse_decode_as_root(SseDeserializer deserializer);
 
   @protected
+  AskAnswer sse_decode_ask_answer(SseDeserializer deserializer);
+
+  @protected
+  AskTurn sse_decode_ask_turn(SseDeserializer deserializer);
+
+  @protected
   AutoChangedDto sse_decode_auto_changed_dto(SseDeserializer deserializer);
 
   @protected
@@ -1665,6 +1699,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<AiUseDto> sse_decode_list_ai_use_dto(SseDeserializer deserializer);
 
   @protected
+  List<AskTurn> sse_decode_list_ask_turn(SseDeserializer deserializer);
+
+  @protected
   List<AutoDryDto> sse_decode_list_auto_dry_dto(SseDeserializer deserializer);
 
   @protected
@@ -1788,6 +1825,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LogDto> sse_decode_list_log_dto(SseDeserializer deserializer);
 
   @protected
+  List<LookChange> sse_decode_list_look_change(SseDeserializer deserializer);
+
+  @protected
+  List<LookTurn> sse_decode_list_look_turn(SseDeserializer deserializer);
+
+  @protected
   List<LspEdit> sse_decode_list_lsp_edit(SseDeserializer deserializer);
 
   @protected
@@ -1873,6 +1916,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LogDto sse_decode_log_dto(SseDeserializer deserializer);
+
+  @protected
+  LookChange sse_decode_look_change(SseDeserializer deserializer);
+
+  @protected
+  LookFile sse_decode_look_file(SseDeserializer deserializer);
+
+  @protected
+  LookReply sse_decode_look_reply(SseDeserializer deserializer);
+
+  @protected
+  LookTurn sse_decode_look_turn(SseDeserializer deserializer);
 
   @protected
   LspEdit sse_decode_lsp_edit(SseDeserializer deserializer);
@@ -2319,6 +2374,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_as_root(AsRoot self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ask_answer(AskAnswer self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ask_turn(AskTurn self, SseSerializer serializer);
+
+  @protected
   void sse_encode_auto_changed_dto(AutoChangedDto self, SseSerializer serializer);
 
   @protected
@@ -2754,6 +2815,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_ai_use_dto(List<AiUseDto> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_ask_turn(List<AskTurn> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_auto_dry_dto(List<AutoDryDto> self, SseSerializer serializer);
 
   @protected
@@ -2877,6 +2941,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_log_dto(List<LogDto> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_look_change(List<LookChange> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_look_turn(List<LookTurn> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_lsp_edit(List<LspEdit> self, SseSerializer serializer);
 
   @protected
@@ -2962,6 +3032,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_log_dto(LogDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_look_change(LookChange self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_look_file(LookFile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_look_reply(LookReply self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_look_turn(LookTurn self, SseSerializer serializer);
 
   @protected
   void sse_encode_lsp_edit(LspEdit self, SseSerializer serializer);

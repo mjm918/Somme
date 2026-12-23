@@ -320,7 +320,7 @@ class _ProfileViewState extends State<ProfileView> {
     final text = profile.readme;
     final login = profile.login.isEmpty ? widget.login : profile.login;
     return Container(
-      decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(11)),
+      decoration: BoxDecoration(color: t.f1, borderRadius: rounded(11)),
       padding: const EdgeInsets.fromLTRB(18, 13, 18, 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

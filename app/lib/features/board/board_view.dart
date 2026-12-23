@@ -846,7 +846,7 @@ class BoardViewState extends State<BoardView> with SingleTickerProviderStateMixi
         return Container(
           decoration: BoxDecoration(
             color: t.pop,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: rounded(10),
             border: Border.all(color: t.popRim, width: .5),
             boxShadow: t.popShadow,
           ),
@@ -1412,7 +1412,7 @@ class BoardViewState extends State<BoardView> with SingleTickerProviderStateMixi
                                       margin: const EdgeInsets.all(6),
                                       decoration: BoxDecoration(
                                         color: t.accent.withValues(alpha: .06),
-                                        borderRadius: BorderRadius.circular(12),
+                                        borderRadius: rounded(12),
                                         border: Border.all(color: t.accent.withValues(alpha: .6), width: 2),
                                       ),
                                       alignment: Alignment.center,
@@ -1964,7 +1964,7 @@ class BoardViewState extends State<BoardView> with SingleTickerProviderStateMixi
         return Container(
           decoration: BoxDecoration(
             color: t.pop,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: rounded(10),
             border: Border.all(color: t.popRim, width: .5),
             boxShadow: t.popShadow,
           ),

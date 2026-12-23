@@ -10,6 +10,7 @@ pub mod data;
 pub mod devices;
 pub mod editor;
 pub mod git;
+pub mod looks;
 pub mod github;
 pub mod lsp;
 pub mod notes;

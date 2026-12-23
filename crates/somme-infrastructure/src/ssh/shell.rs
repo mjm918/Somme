@@ -22,17 +22,21 @@ pub struct SshTerminal {
 
 impl SshTerminal {
     /// Starts the login shell, with Somme's hooks when `marks` holds their
-    /// secret and the server can take them.
+    /// secret and the server can take them. With `root` it is root's shell.
     pub async fn start(
         conn: Connection,
         size: TermSize,
         marks: Option<&str>,
+        root: bool,
         sink: Arc<dyn OutputSink>,
     ) -> Result<Self, GatewayError> {
         let start = match marks {
-            Some(token) => hooks::prepare(&conn, token).await,
+            Some(token) => hooks::prepare(&conn, token, root).await,
             None => None,
         };
+        let hooked = start.is_some();
+        // Root's shell without the hooks: the plain one sudo starts.
+        let start = start.or_else(|| root.then(|| hooks::ROOT_SHELL.to_owned()));
         let channel = conn
             .target()
             .channel_open_session()
@@ -77,7 +81,7 @@ impl SshTerminal {
         Ok(Self {
             conn,
             writer,
-            hooks: start.is_some(),
+            hooks: hooked,
             files: OnceCell::new(),
         })
     }

@@ -199,7 +199,7 @@ class _SendButton extends StatelessWidget {
             height: 33,
             decoration: BoxDecoration(
               color: filled ? (s.hovered ? Color.alphaBlend(Colors.white.withValues(alpha: .1), t.accent) : t.accent) : (s.hovered ? t.f3 : t.f2),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: rounded(10),
             ),
             child: Icon(icon, size: filled ? 16 : 12, color: filled ? t.onAccent : t.tx),
           ),
@@ -251,7 +251,7 @@ class _Bubble extends StatelessWidget {
       child: Container(
         constraints: const BoxConstraints(maxWidth: 280),
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-        decoration: BoxDecoration(color: t.f3, borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: t.f3, borderRadius: rounded(12)),
         child: Text(text, style: t.body),
       ),
     );
@@ -301,7 +301,7 @@ class _Card extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(11, 9, 11, 10),
       decoration: BoxDecoration(
         color: t.f1,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: rounded(11),
         border: Border.all(color: t.cardRim, width: .5),
       ),
       child: Column(
@@ -329,7 +329,7 @@ class _Code extends StatelessWidget {
     );
     return Container(
       constraints: BoxConstraints(maxHeight: maxHeight ?? double.infinity),
-      decoration: BoxDecoration(color: t.f2, borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(color: t.f2, borderRadius: rounded(8)),
       child: maxHeight == null
           ? Padding(padding: const EdgeInsets.all(8), child: words)
           : SingleChildScrollView(padding: const EdgeInsets.all(8), child: words),
@@ -362,7 +362,7 @@ class _Quiet extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: label == null ? 5 : 7),
           decoration: BoxDecoration(
             color: t.f2.withValues(alpha: s.hovered ? t.f2.a : 0),
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: rounded(6),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -436,7 +436,7 @@ class _TurnView extends StatelessWidget {
             padding: const EdgeInsets.only(top: 9),
             child: Container(
               padding: const EdgeInsets.fromLTRB(10, 7, 10, 8),
-              decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(10)),
+              decoration: BoxDecoration(color: t.f1, borderRadius: rounded(10)),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -540,7 +540,7 @@ class _ItemView extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
                 decoration: BoxDecoration(
                   color: t.f2.withValues(alpha: s.hovered ? t.f2.a : 0),
-                  borderRadius: BorderRadius.circular(7),
+                  borderRadius: rounded(7),
                 ),
                 child: Row(
                   children: [

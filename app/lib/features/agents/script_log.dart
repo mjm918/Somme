@@ -365,7 +365,7 @@ class _RunDetails extends StatelessWidget {
       width: double.infinity,
       constraints: const BoxConstraints(maxHeight: 240),
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-      decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(color: t.f1, borderRadius: rounded(8)),
       child: SingleChildScrollView(
         child: SelectableText(
           text,

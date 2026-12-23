@@ -1,3 +1,5 @@
+pub mod admin;
+pub mod ask;
 pub mod blocks;
 pub mod colors;
 pub mod complete;

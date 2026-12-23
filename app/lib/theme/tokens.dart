@@ -85,21 +85,31 @@ class Tokens extends ThemeExtension<Tokens> {
 
   factory Tokens.from(AppTheme theme, {double uiScale = 1, String mono = 'JetBrains Mono'}) {
     // Somme's own two themes look as Wren does, value for value. The other
-    // themes make the same shapes from their own palettes.
-    if (theme.name == defaultDark) return Tokens._wrenDark(theme, uiScale, mono);
-    if (theme.name == defaultLight) return Tokens._wrenLight(theme, uiScale, mono);
+    // themes, and the looks a user keeps, make the same shapes from their
+    // own palettes.
+    final isLook = theme.look != null;
+    if (theme.name == defaultDark && !isLook) return Tokens._wrenDark(theme, uiScale, mono);
+    if (theme.name == defaultLight && !isLook) return Tokens._wrenLight(theme, uiScale, mono);
     final dark = theme.dark;
     final bg = theme.background;
-    final fg = theme.foreground;
     final ink = dark ? Colors.white : Colors.black;
+    // A look's text is made readable where the look is made. This is the
+    // last guard, for a file changed by hand: no look may hide the app.
+    final fg = isLook ? readable(theme.foreground, ink, ink, [bg, theme.surface]) : theme.foreground;
+    final onAccent = !isLook || contrast(theme.onPrimary, theme.primary) >= 4.5
+        ? theme.onPrimary
+        : (contrast(Colors.white, theme.primary) >= contrast(Colors.black, theme.primary) ? Colors.white : Colors.black);
     Color a(Color c, double alpha) => c.withValues(alpha: alpha);
     final muted = readable(theme.muted, fg, ink, [bg, theme.surface]);
     final accentText = readable(theme.primary, fg, ink, [bg, theme.surface], wanted: 4.2);
+    // Less glass moves a panel toward a solid sheet. More thins its fill.
+    final g = theme.glass;
+    Color glassOf(Color clear, Color solid) => g < .5 ? Color.lerp(solid, clear, g * 2)! : a(clear, clear.a * (1 - (g - .5) * 1.3));
     return Tokens(
       theme: theme,
       dark: dark,
       accent: theme.primary,
-      onAccent: theme.onPrimary,
+      onAccent: onAccent,
       tx: fg,
       t2: muted,
       t3: Color.lerp(muted, bg, dark ? .22 : .12)!,
@@ -117,7 +127,10 @@ class Tokens extends ThemeExtension<Tokens> {
           ? [Color.lerp(bg, Colors.black, .22)!, Color.lerp(bg, theme.surface, .55)!, Color.lerp(theme.surface, theme.raised, .55)!]
           : [Color.lerp(bg, Colors.white, .6)!, Color.lerp(bg, theme.surface, .7)!, Color.lerp(theme.surface, theme.raised, .9)!],
       windowBase: Color.lerp(bg, theme.surface, .5)!,
-      glass: dark ? a(Color.lerp(fg, Colors.white, .5)!, .052) : a(Colors.white, .62),
+      glass: glassOf(
+        dark ? a(Color.lerp(fg, Colors.white, .5)!, .052) : a(Colors.white, .62),
+        dark ? Color.lerp(theme.surface, theme.raised, .35)! : Color.lerp(theme.surface, Colors.white, .5)!,
+      ),
       glassRim: dark ? a(Colors.white, .13) : a(Colors.black, .1),
       glassShadow: dark
           ? const [BoxShadow(color: Color(0x47000000), blurRadius: 32, offset: Offset(0, 12))]
@@ -248,6 +261,16 @@ class Tokens extends ThemeExtension<Tokens> {
 extension TokensContext on BuildContext {
   Tokens get tk => Tokens.of(this);
 }
+
+/// How round the app's corners are. A look can change it.
+abstract final class Shape {
+  /// 1 is Somme's own. 0 is square.
+  static double corner = 1;
+}
+
+/// A corner that is [radius] at Somme's own shape, as round as the look in
+/// use wants it.
+BorderRadius rounded(double radius) => BorderRadius.circular(radius * Shape.corner);
 
 /// Motion, as the Mac moves: springs, not ease curves. Apple's apps and
 /// SwiftUI move with springs set by how long they take and how much they

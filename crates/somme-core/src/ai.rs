@@ -55,6 +55,10 @@ pub enum Feature {
     Builder,
     Agent,
     Computer,
+    /// A question in a terminal's command box, answered with a command.
+    Ask,
+    /// Changing the app's look by chat. Only the look file is sent.
+    Looks,
 }
 
 /// Whether `feature` may run: AI is on and the feature is on.
@@ -68,6 +72,9 @@ pub fn allowed(settings: &Settings, feature: Feature) -> bool {
             Feature::Builder => ai.builder,
             Feature::Agent => ai.agent,
             Feature::Computer => ai.agent && ai.computer,
+            Feature::Ask => ai.ask,
+            // Asked for by hand each time, so it has no switch of its own.
+            Feature::Looks => true,
         }
 }
 
@@ -162,7 +169,8 @@ pub fn pick_for(settings: &Settings, feature: Feature) -> Option<(&LlmProvider, 
         Feature::Decide => (&ai.decide_provider, &ai.decide_model),
         Feature::Write => (&ai.write_provider, &ai.write_model),
         Feature::Agent | Feature::Computer => (&ai.agent_provider, &ai.agent_model),
-        Feature::Guard => return ai.main().map(|main| (main, main.model.trim().to_owned())),
+        Feature::Ask => (&ai.ask_provider, &ai.ask_model),
+        Feature::Guard | Feature::Looks => return ai.main().map(|main| (main, main.model.trim().to_owned())),
     };
     let (provider, model) = match ai.provider(provider.trim()) {
         Some(own) => (own, model.trim()),
@@ -390,11 +398,13 @@ mod tests {
     #[test]
     fn the_master_switch_turns_every_feature_off() {
         let mut settings = Settings::default();
-        for feature in [Feature::Guard, Feature::Decide, Feature::Write, Feature::Builder, Feature::Agent, Feature::Computer] {
+        for feature in [Feature::Guard, Feature::Decide, Feature::Write, Feature::Builder, Feature::Agent, Feature::Computer, Feature::Ask, Feature::Looks] {
             assert!(!allowed(&settings, feature), "{feature:?} runs with AI off");
         }
         settings.ai.on = true;
         assert!(allowed(&settings, Feature::Guard));
+        assert!(allowed(&settings, Feature::Ask));
+        assert!(allowed(&settings, Feature::Looks));
         // Computer control stays off until turned on by itself.
         assert!(!allowed(&settings, Feature::Computer));
         settings.ai.computer = true;

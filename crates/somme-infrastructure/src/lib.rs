@@ -6,5 +6,6 @@ mod github_login;
 pub mod keystore;
 pub mod keytool;
 pub mod pty;
+mod root_start;
 pub mod ssh;
 pub mod ssh_config;

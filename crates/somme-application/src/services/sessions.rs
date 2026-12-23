@@ -81,16 +81,19 @@ impl SessionService {
     }
 
     /// Opens a shell on a host. `marks` is the secret for Somme's shell hooks.
-    pub async fn open_ssh<F>(&self, host_id: Id, size: TermSize, marks: Option<&str>, make_sink: F) -> AppResult<Id>
+    pub async fn open_ssh<F>(&self, host_id: Id, size: TermSize, marks: Option<&str>, root: bool, make_sink: F) -> AppResult<Id>
     where
         F: FnOnce(Id) -> Arc<dyn OutputSink>,
     {
         let (host, plan) = self.planner.plan(host_id).await?;
         let id = new_id();
         let sink = self.track(id, make_sink(id));
-        let terminal = self.ssh.shell(plan, self.ctx.clone(), size, marks, sink).await?;
+        let terminal = self.ssh.shell(plan, self.ctx.clone(), size, marks, root, sink).await?;
         self.sessions.insert(id, Arc::clone(&terminal));
-        if let Some(snippet_id) = host.startup_snippet_id
+        // Not into a root shell: sudo may still be asking for the password,
+        // and the snippet was written to run as the user.
+        if !root
+            && let Some(snippet_id) = host.startup_snippet_id
             && let Some(snippet) = self.snippets.get(snippet_id).await? {
                 terminal.write(format!("{}\n", snippet.script).as_bytes()).await?;
             }
@@ -104,6 +107,19 @@ impl SessionService {
         let id = new_id();
         let sink = self.track(id, make_sink(id));
         let terminal = self.pty.spawn(size, options, sink)?;
+        self.sessions.insert(id, terminal);
+        Ok(id)
+    }
+
+    /// A shell on this computer with administrator rights. The system asks
+    /// the user for them, so this may wait for the answer.
+    pub async fn open_local_admin<F>(&self, size: TermSize, options: ShellOptions<'_>, make_sink: F) -> AppResult<Id>
+    where
+        F: FnOnce(Id) -> Arc<dyn OutputSink>,
+    {
+        let id = new_id();
+        let sink = self.track(id, make_sink(id));
+        let terminal = self.pty.spawn_admin(size, options, sink).await?;
         self.sessions.insert(id, terminal);
         Ok(id)
     }

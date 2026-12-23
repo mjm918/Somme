@@ -101,7 +101,7 @@ class _AskSheetState extends State<_AskSheet> {
                                 Container(
                                   width: 34,
                                   height: 34,
-                                  decoration: BoxDecoration(color: t.f2, borderRadius: BorderRadius.circular(9)),
+                                  decoration: BoxDecoration(color: t.f2, borderRadius: rounded(9)),
                                   child: Icon(
                                     secrets != null ? LucideIcons300.keyRound : LucideIcons300.shieldQuestionMark,
                                     size: 17,
@@ -126,7 +126,7 @@ class _AskSheetState extends State<_AskSheet> {
                               Container(
                                 constraints: const BoxConstraints(maxHeight: 220),
                                 padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                                decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(8)),
+                                decoration: BoxDecoration(color: t.f1, borderRadius: rounded(8)),
                                 child: SingleChildScrollView(
                                   child: SelectableText(
                                     shown,

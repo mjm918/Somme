@@ -401,7 +401,7 @@ class _AiBoxState extends State<AiBox> {
       width: 400,
       decoration: BoxDecoration(
         color: t.pop,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: rounded(14),
         border: Border.all(color: t.popRim, width: .5),
         boxShadow: t.popShadow,
       ),
@@ -430,7 +430,7 @@ class _AiBoxState extends State<AiBox> {
           ),
           const SizedBox(height: 8),
           Container(
-            decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(9)),
+            decoration: BoxDecoration(color: t.f1, borderRadius: rounded(9)),
             padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -461,7 +461,7 @@ class _AiBoxState extends State<AiBox> {
                     curve: Motion.smooth,
                     width: 28,
                     height: 28,
-                    decoration: BoxDecoration(color: busy ? t.f2 : t.accent, borderRadius: BorderRadius.circular(7)),
+                    decoration: BoxDecoration(color: busy ? t.f2 : t.accent, borderRadius: rounded(7)),
                     child: Icon(busy ? LucideIcons300.square : LucideIcons300.arrowUp, size: 15, color: busy ? t.tx : t.onAccent),
                   ),
                 ),
@@ -493,7 +493,7 @@ class _AiBoxState extends State<AiBox> {
                             duration: Motion.fast,
                             curve: Motion.smooth,
                             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                            decoration: BoxDecoration(color: s.hovered ? t.f2 : t.f1, borderRadius: BorderRadius.circular(7)),
+                            decoration: BoxDecoration(color: s.hovered ? t.f2 : t.f1, borderRadius: rounded(7)),
                             child: Text(idea.trim(), style: t.small.copyWith(color: t.tx)),
                           ),
                         ),

@@ -297,11 +297,12 @@ class TermTab extends WorkTab {
 
   bool get isSplit => root is PaneSplit;
 
-  /// The other terminals, when typing goes to all of them.
+  /// The other terminals, when typing goes to all of them. Never one with
+  /// administrator rights: what is typed elsewhere must not run as root.
   List<int> mirrors(TermController from) => _broadcast
       ? [
           for (final p in panes)
-            if (p != from) p.id,
+            if (p != from && !p.admin) p.id,
         ]
       : const [];
 

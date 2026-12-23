@@ -32,10 +32,11 @@ impl SshGateway for RusshGateway {
         ctx: ConnectContext,
         size: TermSize,
         marks: Option<&str>,
+        root: bool,
         sink: Arc<dyn OutputSink>,
     ) -> Result<Arc<dyn Terminal>, GatewayError> {
         let conn = Connection::open(&plan, &ctx, RemoteForwards::default()).await?;
-        Ok(Arc::new(shell::SshTerminal::start(conn, size, marks, sink).await?))
+        Ok(Arc::new(shell::SshTerminal::start(conn, size, marks, root, sink).await?))
     }
 
     async fn sftp(

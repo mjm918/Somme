@@ -116,6 +116,19 @@ class _AiSettingsState extends State<AiSettings> {
                     children: const [_ToolServers(key: Key('ai-tools'))],
                   ).rise(5),
                   SettingGroup(
+                    'Terminal',
+                    note: 'Ask for a command in plain words, right where you type commands.',
+                    children: [
+                      toggle(
+                        'Ask in the command box',
+                        'ask',
+                        'Start a line with > and type a question, like >how much disk is free. The LLM answers with a command. It gets your question, the system, the shell and the folder path, never what the terminal shows. Nothing runs until you say so.',
+                        waits: false,
+                      ),
+                      const _UseRow('Model for asking', 'ask', note: 'A small, quick model is enough here.'),
+                    ],
+                  ).rise(5),
+                  SettingGroup(
                     'Automations',
                     note: 'AI steps and building by chatting. Each uses the main model unless you pick another here.',
                     children: [
@@ -1344,7 +1357,7 @@ class _SkillsState extends State<_Skills> {
                   padding: const EdgeInsets.only(top: 12),
                   child: Container(
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(9)),
+                    decoration: BoxDecoration(color: t.f1, borderRadius: rounded(9)),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       mainAxisSize: MainAxisSize.min,
@@ -1373,7 +1386,7 @@ class _SkillsState extends State<_Skills> {
                             const SizedBox(height: 6),
                             Container(
                               padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
-                              decoration: BoxDecoration(color: t.card, borderRadius: BorderRadius.circular(7)),
+                              decoration: BoxDecoration(color: t.card, borderRadius: rounded(7)),
                               child: Text(
                                 skill.shown,
                                 style: t.code.copyWith(fontSize: 11 * t.uiScale, height: 1.45, color: t.t2),

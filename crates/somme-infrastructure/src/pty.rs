@@ -33,6 +33,103 @@ struct LocalTerminal {
     hooks: bool,
 }
 
+/// A stand-in for `sudo`, for tests: they can't give a real password.
+static TEST_SUDO: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Makes shells with administrator rights start through `program` and not
+/// the system's `sudo`. For tests only.
+pub fn use_test_sudo(program: Option<PathBuf>) {
+    if let Ok(mut sudo) = TEST_SUDO.lock() {
+        *sudo = program;
+    }
+}
+
+/// The system's own `sudo`, by its full path: a program of that name put
+/// earlier in PATH must never get the password.
+#[cfg(unix)]
+fn sudo_program() -> PathBuf {
+    if let Some(test) = TEST_SUDO.lock().ok().and_then(|sudo| sudo.clone()) {
+        return test;
+    }
+    ["/usr/bin/sudo", "/bin/sudo", "/usr/local/bin/sudo"]
+        .into_iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("/usr/bin/sudo"))
+}
+
+/// Writes what a shell with administrator rights starts from to a new
+/// folder only its owner can read: the hooks and the marks' secret. The
+/// secret goes in a file, so it never shows in the list of running
+/// programs. Root copies and checks the files before it uses them (see
+/// `root_start`), and deletes this folder.
+#[cfg(unix)]
+fn root_start_dir(token: &str) -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let dir = std::env::temp_dir().join(format!("somme.{}", &uuid::Uuid::new_v4().simple().to_string()[..12]));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    let put = |name: &str, text: &str| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(dir.join(name))?;
+        file.write_all(text.as_bytes())
+    };
+    let written = (|| {
+        for (name, text) in crate::root_start::files() {
+            put(name, &text)?;
+        }
+        put("token", &format!("{token}\n"))
+    })();
+    if let Err(err) = written {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(err);
+    }
+    Ok(dir)
+}
+
+/// The command for a shell with administrator rights: `sudo` asks for the
+/// password in the terminal, so Somme never sees it. Root's shell is the
+/// user's own kind, with root's own settings (`-H`): the user's settings
+/// were not written to run as root. Returns the folder it starts from, to
+/// delete when the shell ends, and whether the hooks will load.
+#[cfg(unix)]
+fn root_command(options: &ShellOptions<'_>) -> (CommandBuilder, Option<PathBuf>, bool) {
+    let shell = shell_command().get_shell();
+    let name = shell.rsplit('/').next().unwrap_or_default().to_owned();
+    let mut cmd = CommandBuilder::new(sudo_program());
+    cmd.arg("-H");
+    let hooked = matches!(name.as_str(), "zsh" | "bash");
+    // The secret is read back as letters and digits only.
+    let token = options.marks.filter(|token| hooked && !token.is_empty() && token.bytes().all(|b| b.is_ascii_alphanumeric()));
+    let dir = token.and_then(|token| match root_start_dir(token) {
+        Ok(dir) => Some(dir),
+        Err(err) => {
+            tracing::warn!(%err, "could not write the shell hooks");
+            None
+        }
+    });
+    match &dir {
+        Some(dir) => {
+            // Root is handed the script itself, and the shell and the path
+            // as words: nothing it runs or trusts is a file of the user's.
+            cmd.arg("/bin/sh");
+            cmd.arg("-c");
+            cmd.arg(crate::root_start::BOOT);
+            cmd.arg("somme");
+            cmd.arg(dir);
+            cmd.arg(crate::root_start::digest());
+            cmd.arg(&shell);
+            cmd.arg(options.more_path.filter(|path| !path.contains('\n')).unwrap_or_default());
+            // This computer's message of the day is not shown again.
+            cmd.arg("quiet");
+        }
+        None => {
+            cmd.arg(&shell);
+            cmd.arg("-l");
+        }
+    }
+    let hooks = dir.is_some();
+    (cmd, dir, hooks)
+}
+
 /// The current folder of a process, asked from the OS.
 fn process_cwd(pid: u32) -> Option<PathBuf> {
     let pid = Pid::from_u32(pid);
@@ -122,6 +219,17 @@ fn powershell() -> Option<PathBuf> {
         })
 }
 
+/// The shell a new terminal on this computer runs, as `zsh` or `pwsh`.
+pub fn local_shell() -> String {
+    shell_name(&shell_command())
+}
+
+/// This computer's system, like `macOS 15.2 (aarch64)`.
+pub fn local_system() -> String {
+    let name = System::long_os_version().or_else(System::name).unwrap_or_else(|| std::env::consts::OS.to_owned());
+    format!("{name} ({})", std::env::consts::ARCH)
+}
+
 /// The name of the shell `cmd` starts, as `zsh` or `pwsh`.
 fn shell_name(cmd: &CommandBuilder) -> String {
     let program = if cmd.is_default_prog() { cmd.get_shell() } else { cmd.get_argv()[0].to_string_lossy().into_owned() };
@@ -201,6 +309,60 @@ fn launcher_settings(names: impl Iterator<Item = std::ffi::OsString>) -> Vec<Str
         .collect()
 }
 
+/// The command a new terminal runs, the folder to delete when it ends, and
+/// whether the hooks will load when that is known already.
+#[cfg(unix)]
+fn start_command(options: &ShellOptions<'_>) -> Result<(CommandBuilder, Option<PathBuf>, Option<bool>), GatewayError> {
+    if options.admin {
+        let (cmd, dir, hooks) = root_command(options);
+        return Ok((cmd, dir, Some(hooks)));
+    }
+    Ok((shell_command(), None, None))
+}
+
+/// On Windows a shell with administrator rights is started by a helper
+/// that Windows itself asked about (see `admin_win`), never from here. The
+/// helper runs only a PowerShell from Windows' own folders: `PATH` lists
+/// folders any program of the user's can put a `pwsh.exe` into.
+#[cfg(not(unix))]
+fn start_command(options: &ShellOptions<'_>) -> Result<(CommandBuilder, Option<PathBuf>, Option<bool>), GatewayError> {
+    #[cfg(windows)]
+    if options.admin {
+        if !somme_elevate::win::is_elevated() {
+            return Err(session_error("This program has no administrator rights to give a shell."));
+        }
+        let powershell = somme_elevate::win::admin_powershell().ok_or_else(|| session_error("PowerShell was not found in Windows' own folders."))?;
+        let mut cmd = CommandBuilder::new(powershell);
+        cmd.args(["-NoLogo", "-NoExit"]);
+        return Ok((cmd, None, None));
+    }
+    Ok((shell_command(), None, None))
+}
+
+/// `Somme --admin-shell <pipe>`: the helper Windows starts with
+/// administrator rights, after it asked the user. Runs the shell and passes
+/// what is typed and printed to the app over the pipe. Gives the exit code.
+pub fn run_admin_helper(args: &[String]) -> i32 {
+    #[cfg(windows)]
+    {
+        let Some(pipe) = args.first() else { return 2 };
+        somme_elevate::win::run_helper(pipe, |hello, sink| {
+            let options = ShellOptions {
+                dir: hello.dir.as_deref().map(Path::new),
+                marks: hello.marks.as_deref(),
+                admin: true,
+                more_path: None,
+            };
+            NativePtyGateway.spawn(TermSize { cols: hello.cols.max(2), rows: hello.rows.max(2) }, options, sink)
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = args;
+        2
+    }
+}
+
 impl PtyGateway for NativePtyGateway {
     fn spawn(
         &self,
@@ -211,13 +373,16 @@ impl PtyGateway for NativePtyGateway {
         let pair = native_pty_system()
             .openpty(pty_size(size))
             .map_err(session_error)?;
-        let mut cmd = shell_command();
+        let (mut cmd, start_dir, hooks) = start_command(&options)?;
         for name in launcher_settings(std::env::vars_os().map(|(name, _)| name)) {
             cmd.env_remove(name);
         }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
-        let hooks = options.marks.is_some_and(|token| add_shell_hooks(&mut cmd, token));
+        let hooks = match hooks {
+            Some(hooks) => hooks,
+            None => options.marks.is_some_and(|token| add_shell_hooks(&mut cmd, token)),
+        };
         let dir = options.dir.filter(|d| d.is_dir()).map(Path::to_path_buf).or_else(dirs::home_dir);
         if let Some(dir) = dir {
             cmd.cwd(dir);
@@ -241,6 +406,10 @@ impl PtyGateway for NativePtyGateway {
                 .ok()
                 .filter(|status| !status.success())
                 .map(|status| format!("shell exited with code {}", status.exit_code()));
+            // Still there when the rights were never given.
+            if let Some(dir) = start_dir {
+                let _ = std::fs::remove_dir_all(dir);
+            }
             sink.closed(reason);
         });
         Ok(Arc::new(LocalTerminal {
@@ -250,6 +419,22 @@ impl PtyGateway for NativePtyGateway {
             shell,
             hooks,
         }))
+    }
+
+    /// Windows gives the rights only to a new program it asked the user
+    /// about: Somme starts itself again as that helper, and it runs the shell.
+    #[cfg(windows)]
+    fn spawn_admin<'a>(&'a self, size: TermSize, options: ShellOptions<'a>, sink: Arc<dyn OutputSink>) -> somme_application::ports::StartingShell<'a> {
+        Box::pin(async move {
+            let program = std::env::current_exe().map_err(session_error)?;
+            let hello = somme_elevate::Hello {
+                cols: size.cols,
+                rows: size.rows,
+                dir: options.dir.map(|dir| dir.to_string_lossy().into_owned()),
+                marks: options.marks.map(str::to_owned),
+            };
+            somme_elevate::win::open(program, hello, sink).await
+        })
     }
 }
 
@@ -323,7 +508,7 @@ mod tests {
         let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let dir = std::env::temp_dir();
         let term = NativePtyGateway
-            .spawn(TermSize { cols: 120, rows: 30 }, ShellOptions { dir: Some(&dir), marks: Some("abc123") }, seen.clone())
+            .spawn(TermSize { cols: 120, rows: 30 }, ShellOptions { dir: Some(&dir), marks: Some("abc123"), ..ShellOptions::default() }, seen.clone())
             .unwrap();
         let answered = std::cell::Cell::new(0);
         let wait_for = |what: &str, found: &dyn Fn(&str) -> bool| {

@@ -221,7 +221,7 @@ class _ChangesViewState extends State<ChangesView> {
                     Container(
                       height: 20,
                       padding: const EdgeInsets.symmetric(horizontal: 7),
-                      decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(6)),
+                      decoration: BoxDecoration(color: t.f1, borderRadius: rounded(6)),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -273,7 +273,7 @@ class _ChangesViewState extends State<ChangesView> {
               duration: Motion.fast,
               curve: Motion.smooth,
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: BoxDecoration(color: on ? t.f3 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: BorderRadius.circular(7)),
+              decoration: BoxDecoration(color: on ? t.f3 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: rounded(7)),
               child: Row(
                 children: [
                   SizedBox(

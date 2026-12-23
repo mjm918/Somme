@@ -118,7 +118,7 @@ class _NoteSheetState extends State<NoteSheet> with SheetWork {
             Container(
               constraints: const BoxConstraints(maxHeight: 132),
               padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
-              decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(color: t.f1, borderRadius: rounded(8)),
               child: SingleChildScrollView(
                 child: Text(quote, style: t.code.copyWith(color: t.t2)),
               ),
@@ -209,7 +209,7 @@ class _Chip extends StatelessWidget {
     return Container(
       height: 26,
       padding: const EdgeInsets.only(left: 9),
-      decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(7)),
+      decoration: BoxDecoration(color: t.f1, borderRadius: rounded(7)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

@@ -149,6 +149,8 @@ class _HostsPageState extends State<HostsPage> {
   List<MenuEntry> _hostMenu(data.HostDto h) => [
     // An FTP server has files only.
     if (!h.isFtp) MenuEntry('Connect', icon: LucideIcons300.play, onTap: () => core.work.openHost(h)),
+    // Root's shell there: the server's sudo asks for the password in the terminal.
+    if (!h.isFtp) MenuEntry('Open as Root', icon: LucideIcons300.shield, onTap: () => core.work.openHostRoot(h)),
     MenuEntry('Open files', icon: LucideIcons300.folderTree, onTap: () => core.work.openFiles(h)),
     MenuEntry('Edit', icon: LucideIcons300.pencil, onTap: () => setState(() => _edit = HostEdit(h))),
     MenuEntry('Duplicate', icon: LucideIcons300.copy, onTap: () => setState(() => _edit = HostEdit.copyOf(h))),
@@ -445,7 +447,7 @@ class _Chip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
             color: tint ? t.accent.withValues(alpha: .2) : (on ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0))),
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: rounded(6),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -502,7 +504,7 @@ class _Card extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(11, 9, 8, 9),
           decoration: BoxDecoration(
             color: s.hovered ? Color.alphaBlend(t.f1, t.card) : t.card,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: rounded(12),
             border: Border.all(color: s.hovered ? t.line2 : t.cardRim, width: .5),
             boxShadow: [
               BoxShadow(
@@ -582,7 +584,7 @@ class _Tag extends StatelessWidget {
     return Container(
       height: 17,
       padding: const EdgeInsets.symmetric(horizontal: 6),
-      decoration: BoxDecoration(color: t.f2, borderRadius: BorderRadius.circular(4)),
+      decoration: BoxDecoration(color: t.f2, borderRadius: rounded(4)),
       child: Center(widthFactor: 1, child: Text(text, maxLines: 1, style: t.caption.copyWith(height: 1.15))),
     );
   }

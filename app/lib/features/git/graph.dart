@@ -325,7 +325,7 @@ class GraphPanel extends StatelessWidget {
                 curve: Motion.smooth,
                 height: 21,
                 padding: const EdgeInsets.symmetric(horizontal: 5),
-                decoration: BoxDecoration(color: s.hovered ? t.f2 : t.f2.withValues(alpha: 0), borderRadius: BorderRadius.circular(5)),
+                decoration: BoxDecoration(color: s.hovered ? t.f2 : t.f2.withValues(alpha: 0), borderRadius: rounded(5)),
                 child: Row(
                   children: [
                     Expanded(
@@ -489,7 +489,7 @@ class _RefMark extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6),
         decoration: BoxDecoration(
           color: tint.withValues(alpha: head ? .9 : .16),
-          borderRadius: BorderRadius.circular(5),
+          borderRadius: rounded(5),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,

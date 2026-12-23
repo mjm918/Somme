@@ -11,6 +11,8 @@ use alacritty_terminal::index::Side;
 use alacritty_terminal::selection::SelectionType;
 use flutter_rust_bridge::frb;
 use parking_lot::Mutex;
+use somme_core::ai::{self, Feature};
+use somme_core::terminal::ask;
 use somme_core::terminal::colors;
 use somme_core::terminal::complete;
 use somme_core::terminal::disk::Disk;
@@ -140,6 +142,7 @@ pub struct _Frame {
     pub status: StatusKind,
     pub status_text: Option<String>,
     pub target: TargetKind,
+    pub admin: bool,
     pub host_id: Option<String>,
     pub title: String,
     pub host_label: String,
@@ -216,9 +219,14 @@ async fn learn_system(id: u64) {
 }
 
 fn open(target: SessionTarget, dir: Option<String>) -> Result<u64, ApiError> {
+    open_as(target, dir, false)
+}
+
+fn open_as(target: SessionTarget, dir: Option<String>, admin: bool) -> Result<u64, ApiError> {
     let app = state::app()?;
     let id = app.next_id();
-    let session = Session::open(
+    let start = if admin { Session::open_admin } else { Session::open };
+    let session = start(
         target,
         dir.filter(|dir| !dir.is_empty()).map(PathBuf::from),
         app.services.clone(),
@@ -235,11 +243,36 @@ pub fn term_open_local(dir: Option<String>) -> Result<u64, ApiError> {
     open(SessionTarget::Local, dir)
 }
 
+/// Starts a shell on this computer with administrator rights, in `dir` or
+/// the home folder. The system asks for the rights itself: `sudo` for the
+/// password in the terminal, Windows with its own question. Somme never
+/// sees the password, and keeps nothing typed there.
+#[frb(sync)]
+pub fn term_open_admin(dir: Option<String>) -> Result<u64, ApiError> {
+    open_as(SessionTarget::Local, dir, true)
+}
+
+/// For tests: shells with administrator rights start through `program`,
+/// a stand-in for `sudo`. A test can't give a real password.
+#[frb(sync)]
+pub fn term_test_sudo(program: Option<String>) {
+    if state::test_mode() {
+        somme_core::terminal::admin::use_test_sudo(program.map(PathBuf::from));
+    }
+}
+
 /// Connects to a saved host. The connection is made in the background; the
 /// frame's status says how it goes.
 #[frb(sync)]
 pub fn term_open_ssh(host_id: String, label: String) -> Result<u64, ApiError> {
     open(SessionTarget::Ssh { host_id: parse_id(&host_id)?, label }, None)
+}
+
+/// Connects to a saved host and opens root's shell there: the server's
+/// `sudo` asks for the password in the terminal.
+#[frb(sync)]
+pub fn term_open_ssh_root(host_id: String, label: String) -> Result<u64, ApiError> {
+    open_as(SessionTarget::Ssh { host_id: parse_id(&host_id)?, label }, None, true)
 }
 
 /// Opens a shell on another of the user's computers. The other computer
@@ -659,7 +692,7 @@ pub struct TermTheme {
     pub ansi: Vec<u32>,
 }
 
-fn theme_dto(theme: &colors::TerminalTheme) -> TermTheme {
+pub(crate) fn theme_dto(theme: &colors::TerminalTheme) -> TermTheme {
     TermTheme {
         name: theme.name.to_owned(),
         foreground: colors::pack(theme.foreground),
@@ -1051,6 +1084,63 @@ pub async fn term_drop_sort(paths: Vec<String>) -> Vec<DroppedItem> {
 #[frb(sync)]
 pub fn term_cd_command(word: String) -> String {
     drop::cd_command(&word)
+}
+
+// ------------------------------------------------------------------- ask
+
+/// A question asked before in the same terminal, and the command it got.
+pub struct AskTurn {
+    pub question: String,
+    pub script: String,
+}
+
+/// The answer to a question typed after `>` in the command box.
+pub struct AskAnswer {
+    /// The command. Empty when the model had none to give.
+    pub script: String,
+    /// What the model said in place of a command.
+    pub said: String,
+    /// It only looks and changes nothing, so Enter may run it.
+    pub looks_only: bool,
+    /// What it does that is worth a read first. Empty when it only looks.
+    pub warning: String,
+    pub model: String,
+}
+
+/// The model that answers questions typed after `>`. None when that can't
+/// work: AI or this use is off, or no LLM is ready.
+pub async fn term_ask_model() -> Option<String> {
+    let app = state::app().ok()?;
+    let settings = app.settings.get();
+    let services = app.services.clone();
+    run(async move {
+        let saved = ai::saved_keys(&services, &settings).await;
+        ask::ready(&settings, &saved)
+    })
+    .await
+}
+
+/// Where a terminal's commands run, as the model is told it.
+fn ask_place(id: u64) -> Option<ask::Place> {
+    let app = state::app().ok()?;
+    app.terminal(id)?.look(|state| ask::place(state, |host| app.systems.of(host)))
+}
+
+/// Asks the LLM for a command that does what `question` says, in terminal
+/// `id`. `before` are earlier questions there, oldest first. Nothing runs.
+pub async fn term_ask(id: u64, question: String, before: Vec<AskTurn>) -> Result<AskAnswer, ApiError> {
+    let failed = |message: String| ApiError::new("failed", message);
+    let app = state::app()?;
+    let settings = app.settings.get();
+    let place = ask_place(id).ok_or_else(|| failed("This terminal takes no commands.".into()))?;
+    // A test may only talk to its own stand-in on this computer.
+    if state::test_mode() && ai::pick_for(&settings, Feature::Ask).is_some_and(|(provider, _)| !somme_ai::llm::is_local(&provider.base_url)) {
+        return Err(failed("A test can't reach the web.".into()));
+    }
+    let services = app.services.clone();
+    let before: Vec<ask::Turn> = before.into_iter().map(|turn| ask::Turn { question: turn.question, script: turn.script }).collect();
+    let answer = run(async move { ask::ask(&services, &settings, &place, &before, &question).await }).await.map_err(failed)?;
+    Ok(AskAnswer { script: answer.script, said: answer.said, looks_only: answer.looks_only, warning: answer.warning, model: answer.model })
 }
 
 /// Whether the shell is at its prompt, not running a program. Without

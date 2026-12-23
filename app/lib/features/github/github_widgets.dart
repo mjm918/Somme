@@ -87,7 +87,7 @@ class StateMark extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 7),
       decoration: BoxDecoration(
         color: color.withValues(alpha: t.dark ? .2 : .13),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: rounded(6),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -126,7 +126,7 @@ class LabelChip extends StatelessWidget {
     return Container(
       height: 18,
       padding: const EdgeInsets.symmetric(horizontal: 6),
-      decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(5)),
+      decoration: BoxDecoration(color: ground, borderRadius: rounded(5)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -372,11 +372,11 @@ class _CommentFieldState extends State<CommentField> {
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
             decoration: BoxDecoration(
               color: t.f1,
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: rounded(9),
               border: Border.all(color: focused ? t.accent : t.line2, width: focused ? 1 : .5),
             ),
             foregroundDecoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: rounded(9),
               border: Border.all(color: focused ? t.ring : t.ring.withValues(alpha: 0), width: 3.5, strokeAlign: BorderSide.strokeAlignOutside),
             ),
             child: TextField(
@@ -440,7 +440,7 @@ class _People extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 7),
                       decoration: BoxDecoration(
                         color: i == mentions.selected ? t.f3 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)),
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: rounded(6),
                       ),
                       child: Row(
                         children: [

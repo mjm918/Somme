@@ -190,7 +190,7 @@ class _Panel extends StatelessWidget {
       decoration: BoxDecoration(
         // Over a terminal the paper must hide what is under it.
         color: Color.alphaBlend(fill, t.windowBase),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: rounded(12),
         border: Border.all(color: rim, width: .5),
         boxShadow: t.popShadow,
       ),

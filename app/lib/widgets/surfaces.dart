@@ -34,7 +34,7 @@ class GlassPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tk;
-    final r = BorderRadius.circular(radius);
+    final r = rounded(radius);
     return DecoratedBox(
       decoration: BoxDecoration(borderRadius: r, boxShadow: solid ? t.popShadow : t.glassShadow),
       child: ClipRRect(
@@ -69,7 +69,7 @@ class WCard extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: t.card,
-        borderRadius: BorderRadius.circular(radius),
+        borderRadius: rounded(radius),
         border: Border.all(color: t.cardRim, width: .5),
       ),
       child: child,
@@ -86,7 +86,7 @@ class PopPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tk;
-    final r = BorderRadius.circular(radius);
+    final r = rounded(radius);
     return DecoratedBox(
       decoration: BoxDecoration(borderRadius: r, boxShadow: t.popShadow),
       child: ClipRRect(

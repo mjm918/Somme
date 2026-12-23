@@ -242,13 +242,15 @@ pub trait Tunnel: Send + Sync {
 #[async_trait]
 pub trait SshGateway: Send + Sync {
     /// Starts the login shell. `marks` is the secret for Somme's shell hooks,
-    /// loaded when the server's shell can take them.
+    /// loaded when the server's shell can take them. With `root`, the shell
+    /// is root's: the server's `sudo` asks for the password in the terminal.
     async fn shell(
         &self,
         plan: ConnectPlan,
         ctx: ConnectContext,
         size: TermSize,
         marks: Option<&str>,
+        root: bool,
         sink: Arc<dyn OutputSink>,
     ) -> Result<Arc<dyn Terminal>, GatewayError>;
 

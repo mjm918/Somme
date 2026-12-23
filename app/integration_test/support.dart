@@ -3,8 +3,10 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:somme/features/library/common.dart' show PageSearch;
 import 'package:somme/shell/app_shell.dart' show NavRow;
@@ -119,10 +121,31 @@ final Finder newTabMenu = find.byWidgetPredicate((w) => w is WIconButton && w.la
 
 /// Clicks the field with this hint, then types into it. The click matters:
 /// a field that lost the keyboard does not take typed text.
+///
+/// A built app takes text from the Mac's own keyboard only: what a test's
+/// stand-in keyboard sends is dropped there, without a word. So in a built
+/// app the text is put into the field itself.
 Future<void> fill(WidgetTester tester, String hint, String text) async {
   await tester.tap(field(hint));
   await tester.pump(const Duration(milliseconds: 50));
-  await tester.enterText(field(hint), text);
+  if (kDebugMode) {
+    await tester.enterText(field(hint), text);
+  } else {
+    final box = tester.widget<TextField>(field(hint));
+    box.controller!.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    box.onChanged?.call(text);
+  }
+  await tester.pump(const Duration(milliseconds: 50));
+}
+
+/// Presses Return in a one-line field with this hint, after [fill].
+Future<void> submit(WidgetTester tester, String hint) async {
+  if (kDebugMode) {
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+  } else {
+    final box = tester.widget<TextField>(field(hint));
+    box.onSubmitted?.call(box.controller!.text);
+  }
   await tester.pump(const Duration(milliseconds: 50));
 }
 
@@ -216,4 +239,29 @@ void expectSearchLast(WidgetTester tester) {
     if (rect.left >= field.left && rect.right <= field.right) continue;
     expect(rect.right <= field.left + 1, isTrue, reason: 'a toolbar button sits right of the search field');
   }
+}
+
+/// Presses a key.
+///
+/// A built app has no key names to look a key's place on the keyboard up by,
+/// so the place is given here. The key goes once: the test's own tools send
+/// it the way the Mac does, as key data and then the raw message. Sending the
+/// key data here too made every press count twice.
+Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+  if (kDebugMode) {
+    await tester.sendKeyEvent(key);
+    await settle(tester, 300);
+    return;
+  }
+  final physical = switch (key) {
+    LogicalKeyboardKey.enter => PhysicalKeyboardKey.enter,
+    LogicalKeyboardKey.escape => PhysicalKeyboardKey.escape,
+    LogicalKeyboardKey.tab => PhysicalKeyboardKey.tab,
+    LogicalKeyboardKey.arrowUp => PhysicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown => PhysicalKeyboardKey.arrowDown,
+    _ => throw ArgumentError('press() does not know $key yet'),
+  };
+  await tester.sendKeyDownEvent(key, physicalKey: physical);
+  await tester.sendKeyUpEvent(key, physicalKey: physical);
+  await settle(tester, 300);
 }

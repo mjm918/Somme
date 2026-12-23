@@ -98,7 +98,7 @@ class MicChip extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 6),
               decoration: BoxDecoration(
                 color: listening ? pane.bad.withValues(alpha: s.hovered ? .26 : .18) : (offer ? pane.fill2 : (s.hovered ? pane.fill : const Color(0x00000000))),
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: rounded(6),
               ),
               child: listening
                   ? VoiceWave(color: pane.bad)
@@ -177,7 +177,7 @@ class _VoiceWaveState extends State<VoiceWave> with SingleTickerProviderStateMix
             Container(
               width: 2,
               height: 3 + 11 * shape * (0.15 + 0.85 * loud) * (0.6 + 0.4 * math.sin(_time * 9 + i * 0.9)),
-              decoration: BoxDecoration(color: widget.color, borderRadius: BorderRadius.circular(1)),
+              decoration: BoxDecoration(color: widget.color, borderRadius: rounded(1)),
             ),
           ],
         ],
@@ -259,7 +259,7 @@ class VoiceOffer extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
           decoration: BoxDecoration(
             color: pane.fill,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: rounded(10),
             border: Border.all(color: pane.line, width: .5),
           ),
           child: Column(
@@ -308,7 +308,7 @@ class _PaneButton extends StatelessWidget {
           color: primary
               ? pane.accent.withValues(alpha: s.pressed ? .8 : (s.hovered ? .92 : 1))
               : pane.fg.withValues(alpha: quiet ? (s.hovered ? .07 : 0) : (s.hovered ? .13 : .085)),
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: rounded(7),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -333,7 +333,7 @@ class _Bar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(2),
+    borderRadius: rounded(2),
     child: Container(
       height: 4,
       color: pane.fill2,

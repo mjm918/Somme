@@ -443,16 +443,17 @@ void main() {
     expect(find.text('No model picked yet'), findsNothing);
     await shot(tester, '14c-ai-llm');
 
-    // Each use starts on the main model, and can pick its own.
-    expect(find.text('Main model (tiny-2)'), findsNWidgets(4));
-    await tapShown(find.text('Main model (tiny-2)').at(1));
+    // Each use starts on the main model, and can pick its own: asking in
+    // the command box, building, Decide, Write and Agent.
+    expect(find.text('Main model (tiny-2)'), findsNWidgets(5));
+    await tapShown(find.text('Main model (tiny-2)').at(2));
     await waitFor(tester, find.text('tiny-1'));
     await shot(tester, '14d-ai-use');
     await tester.tap(find.text('tiny-1').last);
     await settle(tester);
     expect(aiSettings()['decideModel'], 'tiny-1');
     expect(find.text('tiny-1 · Tiny'), findsOneWidget);
-    expect(find.text('Main model (tiny-2)'), findsNWidgets(3));
+    expect(find.text('Main model (tiny-2)'), findsNWidgets(4));
     expect(find.text('Somme can see the screen, click and type here.'), findsOneWidget);
     final calls = find.descendant(of: find.widgetWithText(SettingRow, 'AI calls per run'), matching: find.byType(TextField));
     await tester.ensureVisible(calls);

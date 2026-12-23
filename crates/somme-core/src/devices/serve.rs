@@ -61,6 +61,7 @@ async fn serve(devices: Arc<Devices>, incoming: Incoming) -> Result<()> {
     let options = ShellOptions {
         dir: None,
         marks: hello.marks.as_deref(),
+        ..ShellOptions::default()
     };
     let terminal = match devices.pty.spawn(size, options, Arc::new(Waiting(out.clone()))) {
         Ok(terminal) => terminal,

@@ -20,8 +20,11 @@ class AppTheme {
     int yellow,
     int blue,
     int magenta,
-    int cyan,
-  ) : background = Color(0xFF000000 | background),
+    int cyan, {
+    this.glass = .5,
+    this.corners = 1,
+    this.look,
+  }) : background = Color(0xFF000000 | background),
       surface = Color(0xFF000000 | surface),
       raised = Color(0xFF000000 | raised),
       foreground = Color(0xFF000000 | foreground),
@@ -55,6 +58,82 @@ class AppTheme {
   final Color primary;
   final Color onPrimary;
   final Color red, green, yellow, blue, magenta, cyan;
+
+  /// How see-through panels are, 0 to 1. A half is Somme's own.
+  final double glass;
+
+  /// How round corners are. 1 is Somme's own, 0 is square.
+  final double corners;
+
+  /// The look file this theme was made from: one the user keeps, or one on
+  /// trial. Null for the themes Somme comes with.
+  final Map<String, dynamic>? look;
+
+  /// A look as a theme. A color the file leaves out is Somme Dark's.
+  factory AppTheme.fromLook(Map<String, dynamic> look) {
+    final colors = look['colors'] is Map ? look['colors'] as Map : const {};
+    int color(String name, int or) => _hex(colors[name]) ?? or;
+    double number(String name, double or) => look[name] is num ? (look[name] as num).toDouble() : or;
+    final corners = number('corners', 100).clamp(0, 200) / 100;
+    return AppTheme(
+      look['name'] is String ? look['name'] as String : 'My Look',
+      look['dark'] != false,
+      color('background', 0x1e1f22),
+      color('surface', 0x222326),
+      color('raised', 0x2b2d32),
+      color('text', 0xf5f5f7),
+      color('muted', 0xa8a8ae),
+      color('border', 0x38393d),
+      color('accent', 0x0a6cf0),
+      color('onAccent', 0xffffff),
+      color('red', 0xff8a82),
+      color('green', 0x30d158),
+      color('yellow', 0xffb340),
+      color('blue', 0x0a84ff),
+      color('magenta', 0xbf5af2),
+      color('cyan', 0x64d2ff),
+      glass: number('glass', 50).clamp(0, 100) / 100,
+      // Past Somme's own, corners grow slowly: a button must not turn
+      // into a pill.
+      corners: corners <= 1 ? corners : 1 + (corners - 1) * .4,
+      look: look,
+    );
+  }
+
+  /// This theme as a look file. A look gives its own file back.
+  Map<String, dynamic> toLook() =>
+      look ??
+      {
+        'name': name,
+        'dark': dark,
+        'colors': {
+          'background': hexOf(background),
+          'surface': hexOf(surface),
+          'raised': hexOf(raised),
+          'text': hexOf(foreground),
+          'muted': hexOf(muted),
+          'border': hexOf(border),
+          'accent': hexOf(primary),
+          'onAccent': hexOf(onPrimary),
+          'red': hexOf(red),
+          'green': hexOf(green),
+          'yellow': hexOf(yellow),
+          'blue': hexOf(blue),
+          'magenta': hexOf(magenta),
+          'cyan': hexOf(cyan),
+        },
+        'glass': 50,
+        'corners': 100,
+      };
+}
+
+/// A color as a look file writes it: `#rrggbb`.
+String hexOf(Color color) => '#${(color.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0')}';
+
+int? _hex(Object? value) {
+  if (value is! String) return null;
+  final digits = value.startsWith('#') ? value.substring(1) : value;
+  return digits.length == 6 ? int.tryParse(digits, radix: 16) : null;
 }
 
 const defaultDark = 'Somme Dark';
@@ -335,10 +414,13 @@ final appThemes = <AppTheme>[
   ),
 ];
 
-/// The theme with this name. A name Somme does not know gives the default
-/// for that mode.
-AppTheme appThemeNamed(String name, {required bool dark}) {
+/// The theme with this name: one Somme comes with, or one of [looks], the
+/// looks the user keeps. A name neither has gives the default for that mode.
+AppTheme appThemeNamed(String name, {required bool dark, List<AppTheme> looks = const []}) {
   for (final theme in appThemes) {
+    if (theme.name == name) return theme;
+  }
+  for (final theme in looks) {
     if (theme.name == name) return theme;
   }
   return appThemes.firstWhere((theme) => theme.name == (dark ? defaultDark : defaultLight));

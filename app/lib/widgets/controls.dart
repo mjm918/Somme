@@ -58,7 +58,7 @@ class WButton extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: big ? 14 : 11),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(radius),
+            borderRadius: rounded(radius),
             border: outlined ? Border.all(color: t.line2, width: .5) : null,
           ),
           child: Row(
@@ -113,7 +113,7 @@ class WIconButton extends StatelessWidget {
           height: size,
           decoration: BoxDecoration(
             color: s.hovered || active ? (color == null ? t.f2 : color!.withValues(alpha: .18)) : Colors.transparent,
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: rounded(7),
           ),
           child: Icon(icon, size: iconSize, color: color ?? (s.hovered || active ? t.tx : t.t2)),
         ),
@@ -138,7 +138,7 @@ class Segmented extends StatelessWidget {
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: t.f1,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: rounded(8),
         border: Border.all(color: t.line, width: .5),
       ),
       child: LayoutBuilder(
@@ -156,7 +156,7 @@ class Segmented extends StatelessWidget {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: t.segOn,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: rounded(6),
                     boxShadow: const [BoxShadow(color: Color(0x2E000000), blurRadius: 2.5, offset: Offset(0, 1))],
                   ),
                 ),
@@ -265,7 +265,7 @@ class WCheck extends StatelessWidget {
             height: 15,
             decoration: BoxDecoration(
               color: on ? t.accent : (s.hovered ? t.f3 : t.f2),
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: rounded(4),
               border: on ? null : Border.all(color: t.line2, width: .5),
             ),
             child: AnimatedOpacity(
@@ -418,12 +418,12 @@ class _WFieldState extends State<WField> {
       padding: many ? widget.padding.copyWith(top: 8, bottom: 8) : widget.padding,
       decoration: BoxDecoration(
         color: t.f1,
-        borderRadius: BorderRadius.circular(widget.radius),
+        borderRadius: rounded(widget.radius),
         border: Border.all(color: focused ? t.accent : t.line2, width: focused ? 1 : .5),
       ),
       // The focus ring is drawn outside the field, so it never tints the fill.
       foregroundDecoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(widget.radius),
+        borderRadius: rounded(widget.radius),
         border: Border.all(color: focused ? t.ring : t.ring.withValues(alpha: 0), width: 3.5, strokeAlign: BorderSide.strokeAlignOutside),
       ),
       child: row,
@@ -443,7 +443,7 @@ class TokenChip extends StatelessWidget {
     return Container(
       height: 22,
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(color: t.accent.withValues(alpha: .2), borderRadius: BorderRadius.circular(6)),
+      decoration: BoxDecoration(color: t.accent.withValues(alpha: .2), borderRadius: rounded(6)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -468,7 +468,7 @@ class Kbd extends StatelessWidget {
     final t = context.tk;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(color: t.f2, borderRadius: BorderRadius.circular(5)),
+      decoration: BoxDecoration(color: t.f2, borderRadius: rounded(5)),
       child: Text(text, style: TextStyle(fontSize: 11, height: 1.3, color: t.t2)),
     );
   }
@@ -546,7 +546,7 @@ class WSelect<T> extends StatelessWidget {
           padding: const EdgeInsets.only(left: 10, right: 7),
           decoration: BoxDecoration(
             color: s.hovered ? t.f2 : t.f1,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: rounded(8),
             border: Border.all(color: t.line2, width: .5),
           ),
           child: Row(
@@ -586,7 +586,7 @@ class NumberStepper extends StatelessWidget {
         curve: Motion.smooth,
         width: 28,
         height: 24,
-        decoration: BoxDecoration(color: s.pressed ? t.f3 : (s.hovered ? t.f2 : t.f2.withValues(alpha: 0)), borderRadius: BorderRadius.circular(6)),
+        decoration: BoxDecoration(color: s.pressed ? t.f3 : (s.hovered ? t.f2 : t.f2.withValues(alpha: 0)), borderRadius: rounded(6)),
         child: Icon(icon, size: 13, color: onTap == null ? t.t3 : t.tx),
       ),
     );
@@ -595,7 +595,7 @@ class NumberStepper extends StatelessWidget {
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: t.f1,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: rounded(8),
         border: Border.all(color: t.line2, width: .5),
       ),
       child: Row(

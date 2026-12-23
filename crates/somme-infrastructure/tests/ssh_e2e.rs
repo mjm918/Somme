@@ -112,7 +112,7 @@ impl OutputSink for CollectSink {
 async fn run_shell(plan: ConnectPlan, ctx: ConnectContext) -> String {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let terminal = RusshGateway
-        .shell(plan, ctx, TermSize { cols: 80, rows: 24 }, None, Arc::new(CollectSink { tx }))
+        .shell(plan, ctx, TermSize { cols: 80, rows: 24 }, None, false, Arc::new(CollectSink { tx }))
         .await
         .unwrap();
     terminal.write(b"echo hello-$((40+2)); exit\n").await.unwrap();
@@ -276,7 +276,7 @@ async fn shell_with_hooks_marks_prompts_and_shares_files() {
     };
     let (tx, mut rx) = mpsc::unbounded_channel();
     let terminal = RusshGateway
-        .shell(plan, ctx, TermSize { cols: 80, rows: 24 }, Some("t0k3n"), Arc::new(CollectSink { tx }))
+        .shell(plan, ctx, TermSize { cols: 80, rows: 24 }, Some("t0k3n"), false, Arc::new(CollectSink { tx }))
         .await
         .unwrap();
     assert!(terminal.has_hooks());

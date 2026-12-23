@@ -42,12 +42,16 @@ class PaneNote {
 String _items(int count) => count == 1 ? '1 item' : '$count items';
 
 class TermController extends ChangeNotifier {
-  TermController(this.id, {required this.label, required this.local, this.hostId, this.deviceId, this.replay = false});
+  TermController(this.id, {required this.label, required this.local, this.hostId, this.deviceId, this.replay = false, this.admin = false});
 
   final int id;
   final String label;
   final bool local;
   final String? hostId;
+
+  /// Its shell has administrator rights: root's on a Mac, on Linux and on
+  /// a server, an elevated one on Windows.
+  final bool admin;
 
   /// The other computer of the user's this terminal runs on.
   final String? deviceId;
@@ -81,13 +85,27 @@ class TermController extends ChangeNotifier {
   /// when what goes to one goes to all of them. Empty with broadcast off.
   List<int> Function()? mirrors;
 
+  /// Says that a script waits in an administrator terminal's box. Set by
+  /// the app, which shows it as a note.
+  static void Function()? saysItWaits;
+
   /// Runs a script, as if it was typed and Enter pressed. With broadcast
   /// on, it runs in the tab's other terminals too.
-  void run(String script) {
+  ///
+  /// With administrator rights nothing runs from a click elsewhere, be it
+  /// a snippet, a note or a list: the script waits in the box for Enter,
+  /// and this answers false.
+  bool run(String script) {
+    if (admin) {
+      insert(script);
+      saysItWaits?.call();
+      return false;
+    }
     rs.termRun(id: id, text: script);
     for (final other in mirrors?.call() ?? const <int>[]) {
       rs.termRun(id: other, text: script);
     }
+    return true;
   }
 
   String? _whenConnected;
