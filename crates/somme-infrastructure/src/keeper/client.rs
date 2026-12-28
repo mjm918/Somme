@@ -3,7 +3,7 @@
 use std::io;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -17,6 +17,8 @@ use crate::pty::{NativePtyGateway, process_cwd};
 
 /// How long a keeper may take to start.
 const START: Duration = Duration::from_secs(5);
+/// How often a keeper may fail to start before shells do without.
+const TRIES: usize = 2;
 
 /// Shells on this computer that go on without Somme. When no keeper can be
 /// had, a shell is started by Somme itself, as one that ends with it.
@@ -27,8 +29,9 @@ pub struct KeptPtyGateway {
     wanted: Box<dyn Fn() -> bool + Send + Sync>,
     /// One keeper is started at a time.
     starting: Mutex<()>,
-    /// None would start. It is not tried again, as that takes a while.
-    failed: AtomicBool,
+    /// How often none would start. It is not tried for ever, as each time
+    /// takes a while.
+    failed: AtomicUsize,
 }
 
 fn session_error(err: impl std::fmt::Display) -> GatewayError {
@@ -46,7 +49,8 @@ fn connect(place: &Place) -> io::Result<UnixStream> {
 
 impl KeptPtyGateway {
     pub fn new(place: Place, how: How, wanted: impl Fn() -> bool + Send + Sync + 'static) -> Self {
-        Self { place, how, wanted: Box::new(wanted), starting: Mutex::new(()), failed: AtomicBool::new(false) }
+        somme_apart::know_self();
+        Self { place, how, wanted: Box::new(wanted), starting: Mutex::new(()), failed: AtomicUsize::new(0) }
     }
 
     /// A link to the keeper of this version, started when there is none.
@@ -136,7 +140,7 @@ impl KeptPtyGateway {
         Err(session_error("That terminal has ended."))
     }
 
-    /// Ends every shell that is kept: Somme was quit, or taken off.
+    /// Ends every kept shell that no Somme shows: Somme was quit, or taken off.
     pub fn end_all(&self) {
         for place in self.place.all() {
             let _ = Self::ask(&place, Kind::EndAll, &());
@@ -206,7 +210,10 @@ impl Terminal for KeptTerminal {
     async fn close(&self) {
         let which = Which { id: self.started.id.clone() };
         if let Err(err) = KeptPtyGateway::ask(&self.place, Kind::End, &which) {
-            tracing::info!(%err, "could not end a kept shell");
+            // The keeper takes no new link from a Somme whose files changed
+            // while it was open. This one it has.
+            tracing::info!(%err, "ending a kept shell on its own link");
+            let _ = self.tell(Kind::End, &[]);
         }
     }
 
@@ -238,7 +245,7 @@ impl Terminal for KeptTerminal {
 
 impl PtyGateway for KeptPtyGateway {
     fn spawn(&self, size: TermSize, options: ShellOptions<'_>, sink: Arc<dyn OutputSink>) -> Result<Arc<dyn Terminal>, GatewayError> {
-        if options.admin || self.failed.load(Ordering::Relaxed) || !(self.wanted)() {
+        if options.admin || self.failed.load(Ordering::Relaxed) >= TRIES || !(self.wanted)() {
             return NativePtyGateway.spawn(size, options, sink);
         }
         let ask = Spawn {
@@ -252,7 +259,7 @@ impl PtyGateway for KeptPtyGateway {
                 Ok(link) => link,
                 Err(err) => {
                     tracing::warn!(%err, "no keeper starts: shells end with Somme");
-                    self.failed.store(true, Ordering::Relaxed);
+                    self.failed.fetch_add(1, Ordering::Relaxed);
                     break;
                 }
             };

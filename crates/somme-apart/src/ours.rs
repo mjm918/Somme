@@ -15,6 +15,13 @@ pub fn is_ours(link: &UnixStream) -> bool {
     crate::peer(link) == Some(crate::user()) && signed(link)
 }
 
+/// Finds out whether this program is a released Somme. Call it early: once
+/// its files are replaced, as by an update, macOS can't tell any more.
+pub fn know_self() {
+    #[cfg(target_os = "macos")]
+    mac::is_release();
+}
+
 #[cfg(not(target_os = "macos"))]
 fn signed(_: &UnixStream) -> bool {
     true
@@ -36,14 +43,26 @@ mod mac {
     /// for apps outside the App Store.
     const RELEASED: &str = r#"identifier "app.somme.desktop" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "A72MDND9PT""#;
 
-    /// This program is a released Somme. Asked once.
+    /// What macOS says of a program with no signature, and of one that is
+    /// signed by someone else or by no one in particular.
+    const UNSIGNED: i32 = -67062;
+    const NOT_AS_ASKED: i32 = -67050;
+
+    /// Only those two make this program a build from development. Any other
+    /// trouble does not: then it asks for a signature, and gets none.
     static RELEASE: LazyLock<bool> = LazyLock::new(|| {
-        let Ok(released) = RELEASED.parse::<SecRequirement>() else { return false };
-        SecCode::for_self(Flags::NONE).is_ok_and(|code| code.check_validity(Flags::NONE, &released).is_ok())
+        let checked = RELEASED
+            .parse::<SecRequirement>()
+            .and_then(|released| SecCode::for_self(Flags::NONE)?.check_validity(Flags::NONE, &released));
+        !checked.is_err_and(|err| matches!(err.code(), UNSIGNED | NOT_AS_ASKED))
     });
 
+    pub fn is_release() -> bool {
+        *RELEASE
+    }
+
     pub fn signed(link: &UnixStream) -> bool {
-        !*RELEASE || meets(link, RELEASED)
+        !is_release() || meets(link, RELEASED)
     }
 
     /// Whether the program at the other end is signed as `requirement` says.
@@ -80,8 +99,10 @@ mod mac {
             assert!(!meets(&link, RELEASED), "it does not pass for Somme");
             // A test is no released Somme, so it asks for the user alone.
             assert!(crate::is_ours(&link));
+            assert!(!crate::hung_up(&link));
             other.kill().unwrap();
             other.wait().unwrap();
+            assert!(crate::hung_up(&link));
         }
     }
 }

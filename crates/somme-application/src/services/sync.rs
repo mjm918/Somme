@@ -172,10 +172,9 @@ impl SyncService {
         }
         match &kept.refresh {
             Some(refresh) => self.renew_github(refresh).await,
-            None => {
-                self.github.clear()?;
-                Ok(None)
-            }
+            // It stays: if GitHub only had a bad day, it works again later.
+            // Connecting anew takes its place.
+            None => Ok(None),
         }
     }
 

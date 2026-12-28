@@ -19,25 +19,28 @@ pub enum How {
 /// the real one away. macOS checks a running program against its file when
 /// it asks for Documents or Desktop; with the file gone, shells still open
 /// would lose them. On the Mac's disk a copy takes no room until the app
-/// changes, and is made in a moment. Without one the app itself does.
+/// changes, and is made in a moment. A program that is no app runs as it is.
+///
+/// Where no such copy can be made, as with the app on another disk, no keeper
+/// starts: after an update the next Somme would not know it as its own.
 #[cfg(target_os = "macos")]
-fn stay_put(program: &Path, dir: &Path, name: &str) -> Option<PathBuf> {
+fn stay_put(program: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
     // …/Somme.app/Contents/MacOS/Somme
-    let bundle = program.ancestors().nth(3).filter(|at| at.extension().is_some_and(|kind| kind == "app"))?;
-    let inside = program.strip_prefix(bundle).ok()?;
+    let bundle = program.ancestors().nth(3).filter(|at| at.extension().is_some_and(|kind| kind == "app"));
+    let Some((bundle, inside)) = bundle.and_then(|bundle| Some((bundle, program.strip_prefix(bundle).ok()?))) else {
+        return Ok(program.to_path_buf());
+    };
     // Not called .app, so the Mac doesn't list it as one more app.
     let copy = dir.join(format!("{name}.copy"));
     let made = copy.join(inside);
     if same(program, &made) {
-        return Some(made);
+        return Ok(made);
     }
     let _ = std::fs::remove_dir_all(&copy);
-    if let Err(err) = somme_apart::clone_folder(bundle, &copy) {
-        tracing::info!(%err, "the keeper runs from the app itself");
+    somme_apart::clone_folder(bundle, &copy).inspect_err(|_| {
         let _ = std::fs::remove_dir_all(&copy);
-        return None;
-    }
-    made.is_file().then_some(made)
+    })?;
+    Ok(made)
 }
 
 /// The copy is of this very app: a copy keeps the time of its file.
@@ -48,8 +51,8 @@ fn same(program: &Path, copy: &Path) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn stay_put(_: &Path, _: &Path, _: &str) -> Option<PathBuf> {
-    None
+fn stay_put(program: &Path, _: &Path, _: &str) -> io::Result<PathBuf> {
+    Ok(program.to_path_buf())
 }
 
 /// Takes away copies no keeper runs from any more.
@@ -72,7 +75,7 @@ pub fn clean(dir: &Path, current: &str) {
 
 /// Starts `program --keep-shells name`, on its own.
 pub fn start(program: &Path, test_dir: Option<&Path>, dir: &Path, name: &str) -> io::Result<()> {
-    let program = stay_put(program, dir, name).unwrap_or_else(|| program.to_path_buf());
+    let program = stay_put(program, dir, name)?;
     let mut vars: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().collect();
     if let Some(test_dir) = test_dir {
         vars.retain(|(name, _)| name != "SOMME_DATA_DIR");

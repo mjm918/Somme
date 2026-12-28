@@ -98,8 +98,7 @@ class UpdateModel extends ChangeNotifier {
   };
 
   /// Somme is quitting: puts a downloaded update in place once it is gone.
-  /// False when there is none.
-  bool installOnQuit() => up.updateInstallOnQuit();
+  void installOnQuit() => up.updateInstallOnQuit();
 
   /// Hides the update until a newer one comes out.
   void later() {

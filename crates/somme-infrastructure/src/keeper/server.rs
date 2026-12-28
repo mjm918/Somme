@@ -40,6 +40,15 @@ struct State {
 }
 
 impl State {
+    /// A Somme shows it. One that is gone doesn't count, though what it typed
+    /// last may still wait for the shell to take it.
+    fn is_shown(&mut self) -> bool {
+        if self.viewer.as_ref().is_some_and(|viewer| somme_apart::hung_up(&viewer.out)) {
+            self.viewer = None;
+        }
+        self.viewer.is_some()
+    }
+
     /// Sends a frame to the Somme that shows this shell, or lets go of it.
     fn tell(&mut self, kind: Kind, body: &[u8]) {
         if let Some(viewer) = &mut self.viewer
@@ -110,6 +119,7 @@ pub fn run(place: &Place) -> io::Result<()> {
     private(place.dir())?;
     // One keeper of a name at a time. The lock goes with the process.
     let Some(_mark) = somme_apart::hold(&place.lock())? else { return Ok(()) };
+    somme_apart::know_self();
     let socket = place.socket();
     let _ = std::fs::remove_file(&socket);
     let listener = UnixListener::bind(&socket)?;
@@ -165,11 +175,12 @@ fn wait<T>(work: impl Future<Output = T>) -> T {
 
 impl Keeper {
     fn serve(self: &Arc<Self>, mut link: UnixStream) -> io::Result<()> {
+        link.set_write_timeout(Some(STUCK))?;
+        let Some((kind, body)) = wire::read(&mut link)? else { return Ok(()) };
+        // Asked now, not before: the system names the one that sent this.
         if !somme_apart::is_ours(&link) {
             return Err(io::Error::new(io::ErrorKind::PermissionDenied, "another program asked for the shells"));
         }
-        link.set_write_timeout(Some(STUCK))?;
-        let Some((kind, body)) = wire::read(&mut link)? else { return Ok(()) };
         match kind {
             Kind::Spawn => {
                 let ask: Spawn = wire::json(&body)?;
@@ -193,22 +204,27 @@ impl Keeper {
                 // Never both locks at once in this order: others take the
                 // shell's first.
                 let shells: Vec<Arc<Shell>> = lock(&self.shells).values().map(|(shell, _)| shell.clone()).collect();
-                let here: Vec<Here> = shells.iter().map(|shell| Here { id: shell.id.clone(), taken: lock(&shell.state).viewer.is_some() }).collect();
+                let here: Vec<Here> = shells.iter().map(|shell| Here { id: shell.id.clone(), taken: lock(&shell.state).is_shown() }).collect();
                 wire::write_json(&mut link, Kind::Shells, &here)
             }
             Kind::End | Kind::EndAll => {
-                let gone: Vec<Kept> = if kind == Kind::EndAll {
-                    lock(&self.shells).drain().map(|(_, kept)| kept).collect()
+                let ids: Vec<String> = if kind == Kind::EndAll {
+                    let shells: Vec<Arc<Shell>> = lock(&self.shells).values().map(|(shell, _)| shell.clone()).collect();
+                    shells.iter().filter(|shell| !lock(&shell.state).is_shown()).map(|shell| shell.id.clone()).collect()
                 } else {
-                    let which: Which = wire::json(&body)?;
-                    lock(&self.shells).remove(&which.id).into_iter().collect()
+                    vec![wire::json::<Which>(&body)?.id]
                 };
-                for (_, terminal) in &gone {
-                    wait(terminal.close());
-                }
+                ids.iter().for_each(|id| self.end(id));
                 wire::write_json(&mut link, Kind::Shells, &Vec::<Here>::new())
             }
             _ => Ok(()),
+        }
+    }
+
+    fn end(&self, id: &str) {
+        let gone = lock(&self.shells).remove(id);
+        if let Some((_, terminal)) = gone {
+            wait(terminal.close());
         }
     }
 
@@ -221,7 +237,7 @@ impl Keeper {
         let shell = Arc::new(Shell {
             id: uuid::Uuid::new_v4().simple().to_string(),
             marks: ask.marks.clone(),
-            state: Mutex::new(State { tape: Tape::new(size), memo: None, viewer: None, ended: None }),
+            state: Mutex::new(State { tape: Tape::new(size, ask.marks.as_deref()), memo: None, viewer: None, ended: None }),
             keeper: Arc::downgrade(self),
         });
         // Nothing it prints goes out before Somme knows it started.
@@ -241,7 +257,7 @@ impl Keeper {
     fn attach(&self, shell: &Arc<Shell>, terminal: &Arc<dyn Terminal>, link: &UnixStream) -> io::Result<bool> {
         let mut guard = lock(&shell.state);
         let state = &mut *guard;
-        if state.viewer.is_some() {
+        if state.is_shown() {
             return Ok(false);
         }
         let mut viewer = self.viewer(link)?;
@@ -298,6 +314,7 @@ impl Keeper {
                     }
                 }
                 Kind::Memo => lock(&shell.state).memo = String::from_utf8(body).ok(),
+                Kind::End => self.end(&shell.id),
                 _ => {}
             }
         };

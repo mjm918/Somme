@@ -116,16 +116,17 @@ class Core {
           }
           // A downloaded update goes in place once Somme is gone. It
           // opens the next time Somme does.
-          var updating = false;
           try {
-            updating = updates.installOnQuit();
+            updates.installOnQuit();
           } on Object {
             // The update waits for the next quit.
           }
-          // After an update the terminals go on. A plain quit ends them.
-          updating ? work.back.save() : work.back.forget();
+          // Quitting ends the terminals, also when an update goes in place:
+          // Somme does not open again by itself, and nothing may run on
+          // unseen until it does.
+          work.back.forget();
           try {
-            await api.shutdown(keepTerminals: updating).timeout(const Duration(seconds: 3));
+            await api.shutdown(keepTerminals: false).timeout(const Duration(seconds: 3));
           } on Object {
             // Quitting ends them anyway.
           }
@@ -1536,7 +1537,9 @@ class Workspace extends ChangeNotifier {
     // After an update or a force quit all tabs come back, the pinned ones
     // with them.
     if (await back.open()) {
-      if (back.waits) unawaited(_askVault());
+      if (back.waits) await _askVault();
+      // Only servers, and the vault is shut: something to type in till then.
+      if (tabs.isEmpty && !core.vault.unlocked) openLocal();
       return;
     }
     for (final pin in pins) {
@@ -1561,8 +1564,13 @@ class Workspace extends ChangeNotifier {
   /// Servers that come back need the vault. It opens by itself when it was
   /// kept unlocked.
   Future<void> _askVault() async {
+    // Opened by itself, the vault brings the servers as they were, in front
+    // too. Opened by the user later, it must not take them elsewhere.
+    back.showsFront = active == null;
     await core.vault.open();
-    if (!core.vault.unlocked) core.notes.show('Your server terminals open again once you unlock the vault.');
+    if (core.vault.unlocked) return;
+    back.showsFront = false;
+    core.notes.show('Your server terminals open again once you unlock the vault.');
   }
 
   /// Connects the pinned servers once the vault is open and its hosts are

@@ -239,7 +239,7 @@ impl CloudAccounts for HttpCloudClient {
             .map_err(unreachable)?;
         match response.status() {
             StatusCode::UNAUTHORIZED => Err(CloudError::SessionExpired),
-            StatusCode::FORBIDDEN => Err(CloudError::GitHubOver),
+            StatusCode::GONE => Err(CloudError::GitHubOver),
             status if !status.is_success() => Err(Self::rejection(response).await),
             _ => Ok(response.json::<TokenBody>().await.map_err(unreachable)?.into()),
         }

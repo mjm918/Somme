@@ -25,7 +25,8 @@ impl IntoResponse for CloudError {
         let status = match &self {
             Self::Invalid(_) => StatusCode::BAD_REQUEST,
             Self::BadCredentials | Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::GitHubOver => StatusCode::FORBIDDEN,
+            // Not 403: a proxy on the way answers that for reasons of its own.
+            Self::GitHubOver => StatusCode::GONE,
             Self::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Self::Provisioning(_) | Self::GitHub(_) => StatusCode::BAD_GATEWAY,
         };
@@ -204,7 +205,7 @@ mod tests {
         assert_eq!(body["refreshToken"], "ghr_for_3");
         assert_eq!(body["expiresIn"], 28_800);
         let (status, _) = call(&app, renew("used")).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "GitHub is done with it");
+        assert_eq!(status, StatusCode::GONE, "GitHub is done with it");
         let (status, _) = call(&app, post_json("/v1/github/renew", json!({ "refreshToken": "ghr_for_3" }))).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "needs a session");
     }

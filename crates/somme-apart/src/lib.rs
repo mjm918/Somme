@@ -12,4 +12,4 @@ mod ours;
 #[cfg(unix)]
 pub use calls::*;
 #[cfg(unix)]
-pub use ours::is_ours;
+pub use ours::{is_ours, know_self};

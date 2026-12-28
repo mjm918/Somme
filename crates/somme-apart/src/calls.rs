@@ -30,8 +30,10 @@ pub fn peer(link: &UnixStream) -> Option<u32> {
     (done == 0).then_some(who.uid)
 }
 
-/// What macOS calls the program at the other end of a link. Unlike a process
-/// number, no later program gets the same one.
+/// What macOS calls the program that used the other end of a link last, as it
+/// is now. A program that gives its end away and then turns into another one
+/// can still pass for that: this tells honest programs apart, and stops one
+/// that just asks.
 #[cfg(target_os = "macos")]
 pub(crate) fn peer_token(link: &UnixStream) -> Option<[u8; 32]> {
     let mut token = [0u8; 32];
@@ -39,6 +41,15 @@ pub(crate) fn peer_token(link: &UnixStream) -> Option<[u8; 32]> {
     // SAFETY: the place is as big as it says, and lives until the call is over.
     let done = unsafe { libc::getsockopt(link.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERTOKEN, token.as_mut_ptr().cast(), &mut size) };
     (done == 0 && size as usize == token.len()).then_some(token)
+}
+
+/// Whether the other end of a link is gone.
+pub fn hung_up(link: &UnixStream) -> bool {
+    // Linux tells of it unasked, macOS only when asked.
+    let mut ask = libc::pollfd { fd: link.as_raw_fd(), events: libc::POLLHUP, revents: 0 };
+    // SAFETY: one place, that lives until the call is over. It does not wait.
+    let found = unsafe { libc::poll(&mut ask, 1, 0) };
+    found > 0 && ask.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
 }
 
 /// Takes a lock that goes with this program. None when another has it.

@@ -140,8 +140,9 @@ fn a_screen_written_down_and_a_memo_come_back() {
     assert!(past.iter().any(|piece| matches!(piece, Replay::Screen { bytes, .. } if bytes == b"SCREEN")));
     drop(past);
     assert!(back.past().contains("new") && !back.past().contains("old"), "{:?}", back.past());
+    super::client::cut(&id);
     second.end_all();
-    until("the end", || back.closed.lock().unwrap().is_some());
+    assert!(second.waiting().is_empty());
 }
 
 #[test]
@@ -178,7 +179,33 @@ fn an_older_keeper_still_gives_its_shells_back() {
     new.resume(&id, back.clone()).unwrap();
     until("its past", || back.is_live());
     assert!(back.past().contains("old"));
+    super::client::cut(&id);
     new.end_all();
+    assert!(new.waiting().is_empty());
+}
+
+#[test]
+fn a_shell_that_takes_no_input_comes_back_too() {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let first = somme(dir.path());
+    let (terminal, seen) = open(&first, dir.path());
+    // Raw, so the system keeps what is typed until it is read. No one does.
+    run(terminal.write(b"stty raw -echo; echo re''ady; sleep 600\r")).unwrap();
+    until("the first line", || seen.live().contains("ready"));
+    run(terminal.write(&vec![b'x'; 200_000])).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let id = vanish(&terminal);
+
+    let second = somme(dir.path());
+    until("the shell to wait", || second.waiting() == [id.clone()]);
+    let back = Arc::new(Seen::default());
+    let again = second.resume(&id, back.clone()).unwrap();
+    until("its past", || back.is_live());
+    // Another Somme that quits leaves it alone, and closing it works.
+    somme(dir.path()).end_all();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(back.closed.lock().unwrap().is_none());
+    run(again.close());
     until("the end", || back.closed.lock().unwrap().is_some());
 }
 

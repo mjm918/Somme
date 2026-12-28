@@ -35,9 +35,9 @@ kinds! {
     Attach = 2,
     /// Say which shells are here.
     List = 3,
-    /// End one shell.
+    /// End one shell. Also sent about the shell of a connection, on it.
     End = 4,
-    /// End all of them.
+    /// End all that no Somme shows.
     EndAll = 5,
     // To the keeper, about the shell of this connection.
     Input = 10,

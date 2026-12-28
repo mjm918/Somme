@@ -230,9 +230,10 @@ async fn a_token_an_older_somme_saved_still_works() {
     let at = setup(None, Answer::New).await;
     at.keychain.save("gho_plain").unwrap();
     assert_eq!(token(&at).await.as_deref(), Some("gho_plain"));
-    // Nothing trades for it, so a refused one is over.
+    // Nothing trades for it, so the user must connect again. Should GitHub
+    // take it later after all, it is still there.
     assert!(at.sync.github_refused("gho_plain").await.unwrap().is_none());
-    assert_eq!(token(&at).await, None);
+    assert_eq!(token(&at).await.as_deref(), Some("gho_plain"));
 }
 
 #[tokio::test]

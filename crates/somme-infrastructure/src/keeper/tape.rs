@@ -25,6 +25,9 @@ pub enum Item {
 
 pub struct Tape {
     most: usize,
+    /// How Somme's marks begin in this shell, with the secret in them. None
+    /// for a shell without.
+    mark: Option<Vec<u8>>,
     pub screen: Option<Screen>,
     pub items: VecDeque<Item>,
     /// Bytes of output in `items`.
@@ -38,12 +41,13 @@ pub struct Tape {
 }
 
 impl Tape {
-    pub fn new(size: TermSize) -> Self {
-        Self::holding(size, MOST)
+    pub fn new(size: TermSize, marks: Option<&str>) -> Self {
+        Self::holding(size, marks, MOST)
     }
 
-    fn holding(size: TermSize, most: usize) -> Self {
-        Self { most, screen: None, items: VecDeque::from([Item::Size(size)]), held: 0, lost: 0, end: 0, gap: false }
+    fn holding(size: TermSize, marks: Option<&str>, most: usize) -> Self {
+        let mark = marks.map(|token| format!("\x1b]6973;{token};").into_bytes());
+        Self { most, mark, screen: None, items: VecDeque::from([Item::Size(size)]), held: 0, lost: 0, end: 0, gap: false }
     }
 
     pub fn output(&mut self, new: &[u8]) {
@@ -120,7 +124,13 @@ impl Tape {
             self.held -= first.len();
             old.extend(first);
         }
-        let kept = skeleton(&old);
+        let mut kept = skeleton(&old, self.mark.as_deref());
+        // More commands than fit: the oldest of them go too.
+        if kept.len() > self.most / 4 {
+            let from = kept.len() - self.most / 4;
+            let next = kept[from..].iter().position(|&byte| byte == 0x1b).map_or(kept.len(), |at| from + at);
+            kept.drain(..next);
+        }
         self.held += kept.len();
         self.lost = kept.len();
         self.items.push_front(Item::Output { at, bytes: kept });
@@ -133,7 +143,7 @@ impl Tape {
 
 /// Somme's marks, which say where commands begin and end, and the modes a
 /// program left on, like the full screen or the mouse. The text goes.
-fn skeleton(bytes: &[u8]) -> Vec<u8> {
+fn skeleton(bytes: &[u8], mark: Option<&[u8]>) -> Vec<u8> {
     let mut out = Vec::new();
     // A mode is on or off for the command that set it.
     let mut modes: BTreeMap<Vec<u8>, u8> = BTreeMap::new();
@@ -142,7 +152,7 @@ fn skeleton(bytes: &[u8]) -> Vec<u8> {
         let start = at + found;
         let rest = &bytes[start..];
         at = start + 1;
-        if rest.starts_with(b"\x1b]6973;") {
+        if mark.is_some_and(|mark| rest.starts_with(mark)) {
             if let Some(end) = rest.iter().take(PIECE).position(|&byte| byte == 0x07) {
                 modes.clear();
                 out.extend_from_slice(&rest[..=end]);
@@ -193,7 +203,7 @@ mod tests {
 
     #[test]
     fn keeps_output_and_sizes_in_order() {
-        let mut tape = Tape::new(SIZE);
+        let mut tape = Tape::new(SIZE, None);
         tape.output(b"one ");
         tape.output(b"two ");
         tape.size(TermSize { cols: 100, rows: 30 });
@@ -205,7 +215,7 @@ mod tests {
 
     #[test]
     fn a_screen_written_down_takes_the_place_of_what_is_in_it() {
-        let mut tape = Tape::new(SIZE);
+        let mut tape = Tape::new(SIZE, None);
         tape.output(b"one ");
         tape.size(TermSize { cols: 90, rows: 20 });
         tape.output(b"two three");
@@ -226,7 +236,7 @@ mod tests {
 
     #[test]
     fn too_much_output_loses_its_oldest_text_but_not_marks_or_modes() {
-        let mut tape = Tape::holding(SIZE, 1000);
+        let mut tape = Tape::holding(SIZE, Some("tok"), 1000);
         tape.output(b"\x1b]6973;tok;C;top\x07\x1b[?1049h\x1b[?25l\x1b[?2026h");
         for n in 0..200 {
             tape.output(format!("line {n}\r\n").as_bytes());
@@ -249,8 +259,21 @@ mod tests {
     }
 
     #[test]
+    fn marks_can_not_fill_it() {
+        // A program that poses as the shell, and a shell with no end of commands.
+        for (token, left) in [("fake", 0), ("tok", 250)] {
+            let mut tape = Tape::holding(SIZE, Some("tok"), 1000);
+            for n in 0..500 {
+                tape.output(format!("\x1b]6973;{token};C;{n}\x07").as_bytes());
+                assert!(tape.held <= 1000 + 30, "{}", tape.held);
+            }
+            assert!(tape.lost <= left + 10, "{token}: {}", tape.lost);
+        }
+    }
+
+    #[test]
     fn modes_of_a_command_that_ended_are_not_kept() {
-        let kept = skeleton(b"a\x1b[?1049h\x1b]6973;tok;A;0;\x07b\x1b[?2004h");
+        let kept = skeleton(b"a\x1b[?1049h\x1b]6973;tok;A;0;\x07b\x1b[?2004h", Some(b"\x1b]6973;tok;"));
         assert_eq!(String::from_utf8(kept).unwrap(), "\x1b]6973;tok;A;0;\x07\x1b[0m\x1b[?2004h");
     }
 }

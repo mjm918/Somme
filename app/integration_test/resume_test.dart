@@ -159,6 +159,17 @@ void main() {
       step('${keeps ? 'kept' : 'own '}: $times ms');
     }
 
+    step('how long a lot of output takes');
+    for (final keeps in [true, false, true, false]) {
+      core.settings.set({'resumeTerminals': keeps});
+      final tab = core.work.openLocal(dir: '/usr/lib')!;
+      await prompt(tester, tab.pane);
+      final clock = Stopwatch()..start();
+      await run(tester, tab.pane, 'seq 1 1000000');
+      step('${keeps ? 'kept' : 'own '}: ${clock.elapsedMilliseconds} ms');
+      core.work.close(tab);
+    }
+
     step('quitting ends them all');
     core.work.back.forget();
     await api.shutdown(keepTerminals: false);

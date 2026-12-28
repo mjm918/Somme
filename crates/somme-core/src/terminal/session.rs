@@ -817,6 +817,10 @@ impl State {
                     Ok(id) => {
                         state.session_id = Some(id);
                         state.past.kept = services.sessions.kept(id).is_some();
+                        // Values hidden before stay hidden in a new shell.
+                        if !resumed && !state.masker.is_empty() {
+                            state.keep_memo();
+                        }
                         if state.status == Status::Connecting {
                             state.status = Status::Connected;
                         }
@@ -835,6 +839,7 @@ impl State {
                     }
                     Err(err) => {
                         state.io = None;
+                        state.past.end();
                         state.status = Status::Failed(err.to_string());
                         if let Some(log) = state.log.as_mut() {
                             log.note(&format!("Connection failed: {err}"));
@@ -1241,9 +1246,10 @@ impl State {
             text.push(':');
         }
         let keys = zeroize::Zeroizing::new(mask::hook_keys(&text));
-        self.send(keys.to_vec());
         self.secrets = Some(LoadedSecrets { label: label.to_owned(), names: pairs.iter().map(|(n, _)| (*n).to_owned()).collect() });
+        // Before the shell has them, so no Somme finds them there unhidden.
         self.keep_memo();
+        self.send(keys.to_vec());
         self.emit(SessionEvent::StatusChanged);
         self.notify();
         Ok(())

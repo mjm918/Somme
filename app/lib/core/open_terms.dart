@@ -26,6 +26,10 @@ class OpenTerms {
   /// anew. After this many, what comes back may be what ends Somme.
   static const _mostTries = 3;
 
+  /// Somme has started well once it ran this long.
+  static const _well = Duration(seconds: 30);
+  int _tries = 0;
+
   Timer? _soon;
   String? _saved;
   bool _on = false;
@@ -73,7 +77,7 @@ class OpenTerms {
       tabs.add(made);
     }
     tabs.addAll(_waiting.where((one) => one.$3 == null).map((one) => one.$2));
-    return {'tabs': tabs, 'front': ?front};
+    return {'tabs': tabs, 'front': ?front, if (_tries > 0) 'tries': _tries};
   }
 
   /// A tab, or null when nothing in it can come back.
@@ -139,13 +143,23 @@ class OpenTerms {
     final (:tabs, :front, :tries) = _read(data.openTabsLoad());
     _on = true;
     if (tries >= _mostTries) {
-      core.notes.show('Somme closed several times while it opened your last terminals again, so it started without them.', bad: true);
+      core.notes.show(
+        waiting.isEmpty
+            ? 'Somme closed several times while it opened your last terminals again, so it started without them.'
+            : 'Somme closed several times while it opened your last terminals again, so it started without them. They run on until you quit Somme.',
+        bad: true,
+      );
       return false;
     }
     // Turned off, only a shell that still runs shows: it must not be lost.
     final all = core.settings.flag('resumeTerminals') ? tabs : const <Map<String, dynamic>>[];
     if (all.isEmpty && waiting.isEmpty) return false;
-    data.openTabsSave(tabs: jsonEncode({'tabs': tabs, 'front': ?front, 'tries': tries + 1}));
+    _tries = tries + 1;
+    data.openTabsSave(tabs: jsonEncode({'tabs': tabs, 'front': ?front, 'tries': _tries}));
+    Timer(_well, () {
+      _tries = 0;
+      changed();
+    });
 
     TermTab? ahead;
     for (final (place, written) in all.indexed) {
@@ -153,6 +167,7 @@ class OpenTerms {
       if (tab != null) _places[tab] = place;
       if (tab != null && place == front) ahead = tab;
       if (_needsVault(written['root'])) _waiting.add((place, written, tab));
+      if (tab == null && place == front) _frontWaits = place;
     }
     // Shells that were opened just before the end, and not written down.
     for (final kept in waiting) {
@@ -160,7 +175,7 @@ class OpenTerms {
     }
     work.cameBack(ahead);
     changed();
-    return work.termTabs.isNotEmpty;
+    return work.termTabs.isNotEmpty || waits;
   }
 
   static ({List<Map<String, dynamic>> tabs, int? front, int tries}) _read(String? text) {
@@ -263,6 +278,11 @@ class OpenTerms {
     }
   }
 
+  /// The tab that was in front, when it is one that waits, and whether it
+  /// comes to the front again.
+  int? _frontWaits;
+  bool showsFront = false;
+
   /// Something waits for the vault.
   bool get waits => _waiting.isNotEmpty;
 
@@ -303,6 +323,11 @@ class OpenTerms {
       }
     }
     work.sortBack(_places);
+    if (showsFront && work.active == null && work.tabs.isNotEmpty) {
+      final front = _places.entries.where((one) => one.value == _frontWaits).firstOrNull?.key;
+      work.show(front ?? work.tabs.first);
+    }
+    showsFront = false;
     changed();
   }
 
