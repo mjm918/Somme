@@ -5,10 +5,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use futures::channel::mpsc;
+use somme_application::ports::TermSize;
 use somme_core::runtime;
 use somme_core::services::Services;
 use somme_core::settings::{CursorShapeSetting, SettingsStore};
 use somme_core::terminal::frame::{self, BlockPhase};
+use somme_core::terminal::session::share;
 use somme_core::terminal::session::{GridSize, ScreenRef, Session, SessionEvent, SessionTarget, SessionWatcher};
 
 #[derive(Default)]
@@ -151,10 +153,15 @@ fn an_admin_shell_asks_for_the_password_first_and_keeps_nothing_typed() {
     assert!(frame.admin);
     assert!(!frame.at_prompt);
     assert_eq!(frame.host_label, "Administrator");
+    // No other computer sees it or joins it, not while it asks either.
+    assert!(session.look(|state| state.open_tab().is_none()));
 
     session.with(|state| state.input(b"open sesame\r".to_vec()));
     wait_for("the administrator's first prompt", Duration::from_secs(30), || look(&session).at_prompt);
     assert!(look(&session).shows_blocks);
+    assert!(session.look(|state| state.open_tab().is_none()));
+    let ask = share::Join { name: "Other Mac".into(), here: "This Mac".into(), token: "t".into(), view: TermSize { cols: 80, rows: 24 } };
+    assert!(session.join(ask).is_err(), "an administrator's terminal was joined");
     // Nothing typed was kept, so the password is in no history.
     assert!(session.look(|state| state.history.is_empty()), "typed text was kept");
 
