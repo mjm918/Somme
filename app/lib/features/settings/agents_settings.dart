@@ -260,7 +260,7 @@ class _CodeBox extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(10, 7, 5, 7),
       decoration: BoxDecoration(
         color: t.f1,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: rounded(8),
         border: Border.all(color: t.line2, width: .5),
       ),
       child: Row(
@@ -463,7 +463,7 @@ class _GuardSetupState extends State<_GuardSetup> {
     return Container(
       decoration: BoxDecoration(
         color: t.dark ? t.f1 : Colors.white.withValues(alpha: .7),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: rounded(8),
         border: Border.all(color: t.line2, width: .5),
       ),
       child: Column(
@@ -589,7 +589,7 @@ class _GuardSetupState extends State<_GuardSetup> {
                   padding: const EdgeInsets.fromLTRB(10, 9, 12, 10),
                   decoration: BoxDecoration(
                     color: tint.withValues(alpha: t.dark ? .12 : .08),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: rounded(8),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,

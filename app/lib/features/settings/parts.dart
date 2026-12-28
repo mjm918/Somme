@@ -372,7 +372,7 @@ class _NumberFieldState extends State<NumberField> {
         curve: Motion.smooth,
         width: 28,
         height: 24,
-        decoration: BoxDecoration(color: s.pressed ? t.f3 : (s.hovered ? t.f2 : t.f2.withValues(alpha: 0)), borderRadius: BorderRadius.circular(6)),
+        decoration: BoxDecoration(color: s.pressed ? t.f3 : (s.hovered ? t.f2 : t.f2.withValues(alpha: 0)), borderRadius: rounded(6)),
         child: Icon(icon, size: 13, color: onTap == null ? t.t3 : t.tx),
       ),
     );
@@ -384,7 +384,7 @@ class _NumberFieldState extends State<NumberField> {
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: t.f1,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: rounded(8),
         border: Border.all(color: focused ? t.accent : t.line2, width: focused ? 1 : .5),
       ),
       child: Row(

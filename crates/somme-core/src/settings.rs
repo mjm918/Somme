@@ -131,6 +131,9 @@ pub struct AiSettings {
     pub agent: bool,
     /// Agent steps may control this computer. Off until turned on by itself.
     pub computer: bool,
+    /// A question typed after `>` in a terminal's command box comes back as
+    /// a command.
+    pub ask: bool,
     /// The LLM services set up, each with its own key.
     pub providers: Vec<LlmProvider>,
     /// The provider everything uses unless a use picks another, by id.
@@ -153,6 +156,8 @@ pub struct AiSettings {
     pub write_model: String,
     pub agent_provider: String,
     pub agent_model: String,
+    pub ask_provider: String,
+    pub ask_model: String,
     /// AI calls one automation run may make.
     pub run_ai_calls: u32,
     /// The web search service agents use, by its id, like `brave`. Empty: none.
@@ -204,6 +209,7 @@ impl Default for AiSettings {
             builder_looks: true,
             agent: true,
             computer: false,
+            ask: true,
             providers: Vec::new(),
             main_provider: String::new(),
             llm_base_url: String::new(),
@@ -217,6 +223,8 @@ impl Default for AiSettings {
             write_model: String::new(),
             agent_provider: String::new(),
             agent_model: String::new(),
+            ask_provider: String::new(),
+            ask_model: String::new(),
             run_ai_calls: RUN_AI_CALLS,
             search: String::new(),
             search_address: String::new(),
@@ -232,6 +240,11 @@ pub struct Settings {
     pub dark_theme: String,
     /// App theme used in light mode, by name.
     pub light_theme: String,
+    /// Looks the user keeps: made by chat or loaded from a file. `dark_theme`
+    /// and `light_theme` may name one. Read one by one and made safe, so a
+    /// broken look costs nothing else.
+    #[serde(deserialize_with = "crate::looks::read_kept")]
+    pub looks: Vec<crate::looks::Look>,
     /// Shows the snippets and themes panel next to terminals.
     pub side_panel: bool,
     /// Shows the small map of the whole board in a board's corner.
@@ -334,6 +347,7 @@ impl Default for Settings {
             appearance: Appearance::Dark,
             dark_theme: "Somme Dark".to_owned(),
             light_theme: "Somme Light".to_owned(),
+            looks: Vec::new(),
             side_panel: false,
             board_map: true,
             terminal_matches_theme: true,

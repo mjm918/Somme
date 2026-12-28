@@ -203,7 +203,36 @@ pub const THEMES: &[TerminalTheme] = &[
 ];
 
 fn find(name: &str) -> Option<&'static TerminalTheme> {
-    THEMES.iter().find(|theme| theme.name == name)
+    THEMES.iter().find(|theme| theme.name == name).or_else(|| LOOKS.read().iter().copied().find(|theme| theme.name == name))
+}
+
+/// The colors of the looks the user keeps, found by the look's name.
+static LOOKS: parking_lot::RwLock<Vec<&'static TerminalTheme>> = parking_lot::RwLock::new(Vec::new());
+
+/// Every scheme a look has had since the app started. A terminal draws with
+/// a scheme for as long as the app runs, so one is made once and kept.
+static KEPT: parking_lot::Mutex<Vec<&'static TerminalTheme>> = parking_lot::Mutex::new(Vec::new());
+
+/// A look's own colors as a scheme. The same colors under the same name
+/// give the same scheme back.
+pub fn kept(name: &str, foreground: Rgb, background: Rgb, cursor: Rgb, selection: Rgb, ansi: [Rgb; 16]) -> &'static TerminalTheme {
+    let mut all = KEPT.lock();
+    let same = |theme: &&&'static TerminalTheme| {
+        theme.name == name && theme.foreground == foreground && theme.background == background && theme.cursor == cursor && theme.selection == selection && theme.ansi == ansi
+    };
+    if let Some(theme) = all.iter().find(same) {
+        return theme;
+    }
+    let name: &'static str = Box::leak(name.to_owned().into_boxed_str());
+    let theme: &'static TerminalTheme = Box::leak(Box::new(TerminalTheme { name, foreground, background, cursor, selection, ansi }));
+    all.push(theme);
+    theme
+}
+
+/// The schemes of the looks the user keeps. A name Somme's own schemes
+/// have stays theirs.
+pub fn set_looks(themes: Vec<&'static TerminalTheme>) {
+    *LOOKS.write() = themes;
 }
 
 pub fn theme_named(name: &str) -> &'static TerminalTheme {

@@ -83,6 +83,7 @@ impl Caller {
         let options = ShellOptions {
             dir: None,
             marks: hello.marks.as_deref(),
+            ..ShellOptions::default()
         };
         let terminal = match self.devices.pty.spawn(size, options, Arc::new(Waiting(out.clone()))) {
             Ok(terminal) => terminal,

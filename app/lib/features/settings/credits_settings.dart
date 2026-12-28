@@ -134,7 +134,7 @@ class _CreditRow extends StatelessWidget {
         curve: Motion.smooth,
         height: tall ? 36 : 30,
         padding: EdgeInsets.symmetric(horizontal: tall ? 12 : 9),
-        decoration: BoxDecoration(color: s.hovered ? t.f1 : t.f1.withValues(alpha: 0), borderRadius: BorderRadius.circular(tall ? 0 : 7)),
+        decoration: BoxDecoration(color: s.hovered ? t.f1 : t.f1.withValues(alpha: 0), borderRadius: rounded(tall ? 0 : 7)),
         child: Row(
           children: [
             Flexible(

@@ -143,7 +143,7 @@ class _Slide extends StatelessWidget {
         ];
         return Center(
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(10 * scale.clamp(.5, 2)),
+            borderRadius: rounded(10 * scale.clamp(.5, 2)),
             child: SizedBox(
               width: w,
               height: h,

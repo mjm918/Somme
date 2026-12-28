@@ -170,7 +170,7 @@ class _MenuRowState extends State<_MenuRow> {
         child: Container(
           height: 26,
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(color: on ? t.accent : Colors.transparent, borderRadius: BorderRadius.circular(6)),
+          decoration: BoxDecoration(color: on ? t.accent : Colors.transparent, borderRadius: rounded(6)),
           child: Row(
             children: [
               if (item.icon != null) ...[Icon(item.icon, size: 14, color: on ? t.onAccent : (item.danger ? t.bad : t.t2)), const SizedBox(width: 8)],

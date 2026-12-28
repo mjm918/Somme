@@ -419,7 +419,7 @@ class _SuggestRow extends StatelessWidget {
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(color: picked ? t.accent : Colors.transparent, borderRadius: BorderRadius.circular(6)),
+        decoration: BoxDecoration(color: picked ? t.accent : Colors.transparent, borderRadius: rounded(6)),
         child: Row(
           children: [
             Icon(_icon(item.kind), size: 13, color: picked ? t.onAccent : t.t3),
@@ -610,7 +610,7 @@ class _Markdown extends StatelessWidget {
       parts.add(
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(6)),
+          decoration: BoxDecoration(color: t.f1, borderRadius: rounded(6)),
           child: Text(lines.join('\n'), style: mono),
         ),
       );
@@ -790,7 +790,7 @@ class _StatusButton extends StatelessWidget {
         height: 18,
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 7),
-        decoration: BoxDecoration(color: s.pressed ? t.f4 : (s.hovered ? t.f3 : t.f2), borderRadius: BorderRadius.circular(5)),
+        decoration: BoxDecoration(color: s.pressed ? t.f4 : (s.hovered ? t.f3 : t.f2), borderRadius: rounded(5)),
         child: Text(label, maxLines: 1, style: t.caption.copyWith(color: t.tx)),
       ),
     );

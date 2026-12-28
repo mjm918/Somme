@@ -39,7 +39,7 @@ class BarButton extends StatelessWidget {
           height: size,
           decoration: BoxDecoration(
             color: on ? t.accent.withValues(alpha: t.dark ? .28 : .14) : (s.hovered ? t.f1 : Colors.transparent),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: rounded(8),
           ),
           alignment: Alignment.center,
           child: Icon(icon, size: iconSize, color: onTap == null ? t.t3 : (color ?? (on ? t.accentText : t.tx.withValues(alpha: .85)))),
@@ -275,7 +275,7 @@ class ZoomControl extends StatelessWidget {
                 width: 50,
                 height: 28,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: s.hovered ? t.f1 : Colors.transparent, borderRadius: BorderRadius.circular(7)),
+                decoration: BoxDecoration(color: s.hovered ? t.f1 : Colors.transparent, borderRadius: rounded(7)),
                 child: Text('${(zoom * 100).round()}%', style: t.small.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
               ),
             ),
@@ -365,13 +365,13 @@ class PenBar extends StatelessWidget {
                 height: 30,
                 decoration: BoxDecoration(
                   color: board.penWidth == w ? t.accent.withValues(alpha: t.dark ? .28 : .14) : (s.hovered ? t.f1 : Colors.transparent),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: rounded(8),
                 ),
                 alignment: Alignment.center,
                 child: Container(
                   width: 16,
                   height: w.clamp(2, 7),
-                  decoration: BoxDecoration(color: t.tx.withValues(alpha: .85), borderRadius: BorderRadius.circular(4)),
+                  decoration: BoxDecoration(color: t.tx.withValues(alpha: .85), borderRadius: rounded(4)),
                 ),
               ),
             ),
@@ -431,7 +431,7 @@ class MiniMap extends StatelessWidget {
               onPanDown: (d) => onJump(toBoard(d.localPosition)),
               onPanUpdate: (d) => onJump(toBoard(d.localPosition)),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: rounded(6),
                 child: CustomPaint(
                   painter: _MapPainter(board: board, world: w, scale: scale, offset: offset, seen: seen, look: look, accent: t.accent),
                 ),

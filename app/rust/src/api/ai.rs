@@ -116,7 +116,7 @@ pub struct AiProviderDto {
 
 /// The provider and model one use has picked.
 pub struct AiUseDto {
-    /// `builder`, `decide`, `write` or `agent`.
+    /// `builder`, `decide`, `write`, `agent` or `ask`.
     pub name: String,
     /// Empty with an empty model: the main model.
     pub provider: String,
@@ -134,8 +134,8 @@ pub struct AiStateDto {
     pub configured: bool,
 }
 
-fn uses() -> [(&'static str, Feature); 4] {
-    [("builder", Feature::Builder), ("decide", Feature::Decide), ("write", Feature::Write), ("agent", Feature::Agent)]
+fn uses() -> [(&'static str, Feature); 5] {
+    [("builder", Feature::Builder), ("decide", Feature::Decide), ("write", Feature::Write), ("agent", Feature::Agent), ("ask", Feature::Ask)]
 }
 
 /// Where a use keeps its provider and model.
@@ -145,7 +145,9 @@ fn slots(ai: &mut AiSettings, feature: Feature) -> Option<(&mut String, &mut Str
         Feature::Decide => Some((&mut ai.decide_provider, &mut ai.decide_model)),
         Feature::Write => Some((&mut ai.write_provider, &mut ai.write_model)),
         Feature::Agent | Feature::Computer => Some((&mut ai.agent_provider, &mut ai.agent_model)),
-        Feature::Guard => None,
+        Feature::Ask => Some((&mut ai.ask_provider, &mut ai.ask_model)),
+        // These use the main model.
+        Feature::Guard | Feature::Looks => None,
     }
 }
 
@@ -253,8 +255,8 @@ pub async fn ai_remove_provider(id: String) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Picks the provider and model for one use: `builder`, `decide`, `write`
-/// or `agent`. Both empty: the main model.
+/// Picks the provider and model for one use: `builder`, `decide`, `write`,
+/// `agent` or `ask`. Both empty: the main model.
 #[frb(sync)]
 pub fn ai_pick(name: String, provider: String, model: String) -> Result<(), ApiError> {
     let Some((_, feature)) = uses().into_iter().find(|(known, _)| *known == name) else {

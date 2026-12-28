@@ -547,7 +547,7 @@ class _FileTreeState extends State<FileTree> {
       padding: EdgeInsets.only(left: 4 + _indent * line.depth, right: 6),
       decoration: BoxDecoration(
         color: selected ? t.accent.withValues(alpha: _focus.hasFocus ? .22 : .13) : (hovered ? t.f2 : t.f2.withValues(alpha: 0)),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: rounded(6),
       ),
       child: Row(
         children: [
@@ -582,9 +582,9 @@ class _FileTreeState extends State<FileTree> {
                       hintText: line.fresh ? (line.dir ? 'Folder name' : 'File name') : null,
                       hintStyle: t.body.copyWith(fontSize: 12.5 * t.uiScale, height: 1.2, color: t.t3),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(5), borderSide: BorderSide.none),
+                      border: OutlineInputBorder(borderRadius: rounded(5), borderSide: BorderSide.none),
                       focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(5),
+                        borderRadius: rounded(5),
                         borderSide: BorderSide(color: t.ring, width: 1.5),
                       ),
                     ),

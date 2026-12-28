@@ -27,8 +27,8 @@ void aiSetProvider({required String id, required String name, required String ba
 /// Removes a provider and its key. Uses that picked it go back to the main one.
 Future<void> aiRemoveProvider({required String id}) => RustLib.instance.api.crateApiAiAiRemoveProvider(id: id);
 
-/// Picks the provider and model for one use: `builder`, `decide`, `write`
-/// or `agent`. Both empty: the main model.
+/// Picks the provider and model for one use: `builder`, `decide`, `write`,
+/// `agent` or `ask`. Both empty: the main model.
 void aiPick({required String name, required String provider, required String model}) =>
     RustLib.instance.api.crateApiAiAiPick(name: name, provider: provider, model: model);
 
@@ -381,7 +381,7 @@ class AiToolStartDto {
 
 /// The provider and model one use has picked.
 class AiUseDto {
-  /// `builder`, `decide`, `write` or `agent`.
+  /// `builder`, `decide`, `write`, `agent` or `ask`.
   final String name;
 
   /// Empty with an empty model: the main model.

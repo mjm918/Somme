@@ -68,7 +68,7 @@ class HostTile extends StatelessWidget {
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: BoxDecoration(color: t.f2, borderRadius: BorderRadius.circular(size * .275)),
+      decoration: BoxDecoration(color: t.f2, borderRadius: rounded(size * .275)),
       child: HostGlyph(host, size: size * .46, plain: strong ? t.tx : t.t2),
     );
   }

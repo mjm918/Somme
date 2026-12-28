@@ -10,6 +10,7 @@ description = "Somme's app logic, with no UI toolkit in it"
 somme-domain.workspace = true
 somme-application.workspace = true
 somme-infrastructure.workspace = true
+somme-elevate.workspace = true
 somme-ai.workspace = true
 somme-automation.workspace = true
 somme-patch.workspace = true

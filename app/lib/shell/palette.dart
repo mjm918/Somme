@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 
+import '../features/looks/looks.dart';
 import '../features/notes/note_sheet.dart';
 import '../features/notes/notes_model.dart';
 import '../core/core.dart';
@@ -514,7 +515,10 @@ class _PaletteState extends State<_Palette> {
       _Entry(title: 'Search Text in Files…', kind: 'Search', icon: LucideIcons300.textSearch, stay: true, run: () => _enter(sr.FindKind.text)),
       // Each command shows its keys, so they can be learned from here.
       _Entry(title: 'New Local Terminal', detail: os.appShortcutLabel('T'), kind: 'Command', icon: LucideIcons300.squareTerminal, run: work.openLocal),
+      _Entry(title: 'New Admin Terminal', detail: os.appShortcutLabel('T', alt: true), kind: 'Command', icon: LucideIcons300.shield, run: work.openAdmin),
       _Entry(title: 'New Text Editor', detail: os.appShortcutLabel('N'), kind: 'Command', icon: LucideIcons300.filePen, run: work.newEditor),
+      _Entry(title: 'Change the Look by Chat', kind: 'Command', icon: LucideIcons300.palette, text: 'Change the Look by Chat theme colors design AI', run: openLookChat),
+      _Entry(title: 'Reset the Look to Somme Dark', detail: resetLookKeys, kind: 'Command', icon: LucideIcons300.undo2, text: 'Reset the Look to Somme Dark theme colors', run: resetLook),
       _Entry(
         title: 'New Board',
         detail: os.appShortcutMoreLabel('N'),
@@ -852,7 +856,7 @@ class _ScopeChip extends StatelessWidget {
         curve: Motion.smooth,
         height: 24,
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(color: on ? t.f3 : (s.hovered ? t.f2 : t.f1), borderRadius: BorderRadius.circular(6)),
+        decoration: BoxDecoration(color: on ? t.f3 : (s.hovered ? t.f2 : t.f1), borderRadius: rounded(6)),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

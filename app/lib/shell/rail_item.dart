@@ -113,7 +113,7 @@ class _SidebarRowState extends State<SidebarRow> {
               curve: Motion.smooth,
               height: 34,
               width: double.infinity,
-              decoration: BoxDecoration(color: w.selected ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: BorderRadius.circular(7)),
+              decoration: BoxDecoration(color: w.selected ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: rounded(7)),
               child: Stack(
                 alignment: Alignment.center,
                 clipBehavior: Clip.none,

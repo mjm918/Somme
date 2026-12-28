@@ -16,6 +16,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/pressable.dart';
+import '../looks/looks.dart';
 import '../github/github_widgets.dart' show Busy, GhAvatar;
 import '../library/common.dart';
 import '../update/update.dart' show updates;
@@ -193,7 +194,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _Row themes(String title, {required bool dark}) {
       final name = dark ? 'darkTheme' : 'lightTheme';
       return _Row(
-        '$title theme color ${[for (final theme in appThemes)
+        '$title theme color ${[for (final theme in [...appThemes, ...s.lookThemes])
           if (theme.dark == dark) theme.name].join(' ')}',
         [name],
         _ThemeRow(
@@ -216,6 +217,22 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return [
       _Group('Look', [
+        _Row(
+          'Looks look chat AI file load share theme color design glass corners',
+          const [],
+          SettingRow(
+            title: 'Looks',
+            note: 'A look is a small file: colors, glass and corners. Make one by chat, or load one a friend made.',
+            control: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                WButton(label: 'Load a File', height: 28, onTap: loadLookFile),
+                const SizedBox(width: 6),
+                WButton(label: 'New Look by Chat', primary: true, height: 28, onTap: openLookChat),
+              ],
+            ),
+          ),
+        ),
         row(
           'Appearance',
           note: 'Each mode keeps its own theme.',
@@ -232,6 +249,22 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         themes('Dark theme', dark: true),
         themes('Light theme', dark: false),
+        if (s.looks.isNotEmpty)
+          _Row(
+            'Your looks kept share file delete ${[for (final look in s.looks) look['name']].join(' ')}',
+            const [],
+            KeptLooks(
+              onDelete: (look) async {
+                final yes = await confirm(
+                  context,
+                  title: 'Delete the look ${look['name']}?',
+                  text: 'It goes from all your computers. A mode that uses it goes back to Somme’s own theme.',
+                  action: 'Delete',
+                );
+                if (yes) s.deleteLook('${look['name']}');
+              },
+            ),
+          ),
         row(
           'App text size',
           note: 'Menus, lists and forms. Terminals use their own size below.',
@@ -314,7 +347,11 @@ class _SettingsPageState extends State<SettingsPage> {
               value: matching ? (core.look.theme?.name ?? '') : s.text('terminalTheme'),
               height: 28,
               hint: 'Same as the app theme',
-              choices: [for (final name in _termThemes) Choice(name, name)],
+              // A look the user keeps brings its own scheme, under its name.
+              choices: [
+                for (final name in _termThemes) Choice(name, name),
+                if (core.look.theme?.name case final String own when matching && !_termThemes.contains(own)) Choice(own, own),
+              ],
               onChanged: chooseTermTheme,
             ),
           ),
@@ -888,7 +925,8 @@ class _ThemeRow extends StatelessWidget {
             spacing: 10,
             runSpacing: 10,
             children: [
-              for (final theme in appThemes)
+              // The looks the user keeps come after Somme's own themes.
+              for (final theme in [...appThemes, ...core.settings.lookThemes])
                 if (theme.dark == dark) _Swatch(theme: theme, picked: theme.name == picked, onTap: () => onPick(theme.name)),
             ],
           ),
@@ -911,7 +949,7 @@ class _Swatch extends StatelessWidget {
       width: width,
       height: 3,
       margin: const EdgeInsets.only(bottom: 4),
-      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+      decoration: BoxDecoration(color: color, borderRadius: rounded(2)),
     );
     return Pressable(
       onTap: onTap,
@@ -930,11 +968,11 @@ class _Swatch extends StatelessWidget {
               height: 56,
               padding: const EdgeInsets.all(2),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: rounded(10),
                 border: Border.all(color: picked ? t.accentText : (s.hovered ? t.line2 : t.line), width: picked ? 1.5 : 1),
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: rounded(7),
                 child: Row(
                   children: [
                     Container(

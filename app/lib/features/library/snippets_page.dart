@@ -315,7 +315,7 @@ class _PickRow extends StatelessWidget {
         curve: Motion.smooth,
         height: 34,
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(color: s.hovered ? t.f1 : t.f1.withValues(alpha: 0), borderRadius: BorderRadius.circular(7)),
+        decoration: BoxDecoration(color: s.hovered ? t.f1 : t.f1.withValues(alpha: 0), borderRadius: rounded(7)),
         child: Row(
           children: [
             AnimatedContainer(
@@ -325,7 +325,7 @@ class _PickRow extends StatelessWidget {
               height: 16,
               decoration: BoxDecoration(
                 color: on ? t.accent : t.f1,
-                borderRadius: BorderRadius.circular(4.5),
+                borderRadius: rounded(4.5),
                 border: Border.all(color: on ? t.accent : t.line2, width: on ? 0 : 1),
               ),
               child: on ? Icon(LucideIcons300.check, size: 12, color: t.onAccent) : null,

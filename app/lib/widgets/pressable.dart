@@ -67,7 +67,7 @@ class _PressableState extends State<Pressable> {
             child: DecoratedBox(
               position: DecorationPosition.foreground,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(widget.radius + 1),
+                borderRadius: rounded(widget.radius + 1),
                 border: _focus ? Border.all(color: t.ring, width: 3, strokeAlign: BorderSide.strokeAlignOutside) : null,
               ),
               child: widget.builder(context, state),

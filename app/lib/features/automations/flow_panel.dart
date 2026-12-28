@@ -182,7 +182,7 @@ class _Box extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(11, 9, 11, 10),
       decoration: BoxDecoration(
         color: t.f1,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: rounded(9),
         border: Border.all(color: t.line, width: .5),
       ),
       child: child,
@@ -233,7 +233,7 @@ class _Word extends StatelessWidget {
         duration: Motion.fast,
         curve: Motion.smooth,
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        decoration: BoxDecoration(color: s.hovered ? t.f3 : t.f2, borderRadius: BorderRadius.circular(6)),
+        decoration: BoxDecoration(color: s.hovered ? t.f3 : t.f2, borderRadius: rounded(6)),
         child: Text(
           text,
           style: mono ? t.code.copyWith(fontSize: 11 * t.uiScale, height: 1.3) : t.caption.copyWith(color: t.tx, height: 1.3),
@@ -1314,7 +1314,7 @@ class _ServerList extends StatelessWidget {
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: t.f1,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: rounded(8),
         border: Border.all(color: t.line2, width: .5),
       ),
       child: Column(
@@ -1351,7 +1351,7 @@ class _ServerList extends StatelessWidget {
                 curve: Motion.smooth,
                 height: 26,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                decoration: BoxDecoration(color: s.hovered ? t.f2 : t.f2.withValues(alpha: 0), borderRadius: BorderRadius.circular(6)),
+                decoration: BoxDecoration(color: s.hovered ? t.f2 : t.f2.withValues(alpha: 0), borderRadius: rounded(6)),
                 child: Row(
                   children: [
                     Icon(LucideIcons300.plus, size: 13, color: t.t3),
@@ -1489,7 +1489,7 @@ class _RunsState extends State<_Runs> {
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 decoration: BoxDecoration(
                   color: shown?.id == run.id ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)),
-                  borderRadius: BorderRadius.circular(7),
+                  borderRadius: rounded(7),
                 ),
                 child: Row(
                   children: [
@@ -1643,7 +1643,7 @@ class _RunsState extends State<_Runs> {
           _gap(10),
           Container(
             constraints: const BoxConstraints(maxHeight: 320),
-            decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(8)),
+            decoration: BoxDecoration(color: t.f1, borderRadius: rounded(8)),
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(9),
               child: SizedBox(

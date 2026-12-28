@@ -233,7 +233,7 @@ class MarkdownText extends StatelessWidget {
           border: Border(left: BorderSide(color: t.line2, width: 3)),
         ),
         codeblockPadding: const EdgeInsets.all(10),
-        codeblockDecoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(7)),
+        codeblockDecoration: BoxDecoration(color: t.f1, borderRadius: rounded(7)),
         tableBorder: TableBorder.all(color: t.line, width: .5),
         tableColumnWidth: const _ByContent(),
         tableCellsPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

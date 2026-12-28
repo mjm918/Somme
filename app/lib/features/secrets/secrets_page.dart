@@ -575,7 +575,7 @@ class _AddRemove extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tk;
     return Container(
-      decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(6)),
+      decoration: BoxDecoration(color: t.f1, borderRadius: rounded(6)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -611,7 +611,7 @@ class _Place extends StatelessWidget {
           curve: Motion.smooth,
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 9),
-          decoration: BoxDecoration(color: on ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: BorderRadius.circular(8)),
+          decoration: BoxDecoration(color: on ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: rounded(8)),
           child: Row(
             children: [
               Icon(icon, size: 16, color: on ? t.tx : t.t2),

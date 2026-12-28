@@ -8,7 +8,6 @@ import 'package:integration_test/integration_test.dart';
 import 'package:somme/core/core.dart';
 import 'package:somme/features/terminal/term_controller.dart';
 import 'package:somme/features/terminal/term_paint.dart';
-import 'package:somme/features/terminal/term_tab.dart';
 import 'package:somme/main.dart';
 import 'package:somme/shell/app_shell.dart' show showTerminals;
 import 'package:somme/src/rust/api/data.dart' as data;

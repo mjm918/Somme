@@ -317,7 +317,7 @@ class _Row extends StatelessWidget {
           curve: Motion.smooth,
           height: 46,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(color: on ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: BorderRadius.circular(9)),
+          decoration: BoxDecoration(color: on ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: rounded(9)),
           child: Row(
             children: [
               SizedBox(
@@ -377,7 +377,7 @@ class _Link extends StatelessWidget {
           curve: Motion.smooth,
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(color: on ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: BorderRadius.circular(8)),
+          decoration: BoxDecoration(color: on ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: rounded(8)),
           child: Row(
             children: [
               Icon(icon, size: 14, color: on ? t.tx : t.t2),
@@ -401,7 +401,7 @@ class FlowEditor extends StatelessWidget {
     return WCard(
       radius: 12,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: rounded(12),
         child: LayoutBuilder(
           builder: (context, box) {
             final side = (box.maxWidth * .4).clamp(260.0, 340.0);
@@ -464,7 +464,7 @@ class _Templates extends StatelessWidget {
                         padding: const EdgeInsets.fromLTRB(13, 11, 13, 11),
                         decoration: BoxDecoration(
                           color: s.hovered ? Color.alphaBlend(t.f1, t.card) : t.card,
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: rounded(12),
                           border: Border.all(color: s.hovered ? t.line2 : t.cardRim, width: .5),
                         ),
                         child: Column(

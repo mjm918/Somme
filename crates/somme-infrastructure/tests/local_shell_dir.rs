@@ -35,7 +35,7 @@ fn real(path: &Path) -> PathBuf {
 async fn shell_starts_in_the_given_folder_and_follows_cd() {
     let (start, next) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (start, next) = (real(start.path()), real(next.path()));
-    let options = ShellOptions { dir: Some(&start), marks: None };
+    let options = ShellOptions { dir: Some(&start), ..ShellOptions::default() };
     let terminal = NativePtyGateway.spawn(SIZE, options, Arc::new(Discard)).unwrap();
     assert!(reaches(&*terminal, &start).await, "got {:?}", terminal.cwd());
     terminal.write(format!("cd '{}'\n", next.display()).as_bytes()).await.unwrap();
@@ -47,7 +47,7 @@ async fn shell_starts_in_the_given_folder_and_follows_cd() {
 async fn missing_folder_starts_at_home() {
     let home = real(&dirs::home_dir().unwrap());
     let terminal = NativePtyGateway
-        .spawn(SIZE, ShellOptions { dir: Some(Path::new("/no/such/folder")), marks: None }, Arc::new(Discard))
+        .spawn(SIZE, ShellOptions { dir: Some(Path::new("/no/such/folder")), ..ShellOptions::default() }, Arc::new(Discard))
         .unwrap();
     assert!(reaches(&*terminal, &home).await, "got {:?}", terminal.cwd());
     terminal.close().await;

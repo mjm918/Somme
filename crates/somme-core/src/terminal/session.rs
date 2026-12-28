@@ -280,6 +280,9 @@ pub struct State {
     effects: Vec<Effect>,
     touched: bool,
     pub target: SessionTarget,
+    /// The shell has administrator rights: root's, through `sudo`, on this
+    /// computer or a server; an elevated one on Windows.
+    pub admin: bool,
     /// Where a local shell starts. Unset means the home folder.
     start_dir: Option<PathBuf>,
     pub status: Status,
@@ -388,6 +391,29 @@ impl Session {
         settings: Arc<SettingsStore>,
         watcher: Arc<dyn SessionWatcher>,
     ) -> Self {
+        Self::start(target, false, start_dir, services, settings, watcher)
+    }
+
+    /// Like [`Session::open`], for a shell with administrator rights. The
+    /// system asks for them in the terminal; nothing of that is kept.
+    pub fn open_admin(
+        target: SessionTarget,
+        start_dir: Option<PathBuf>,
+        services: Arc<Services>,
+        settings: Arc<SettingsStore>,
+        watcher: Arc<dyn SessionWatcher>,
+    ) -> Self {
+        Self::start(target, true, start_dir, services, settings, watcher)
+    }
+
+    fn start(
+        target: SessionTarget,
+        admin: bool,
+        start_dir: Option<PathBuf>,
+        services: Arc<Services>,
+        settings: Arc<SettingsStore>,
+        watcher: Arc<dyn SessionWatcher>,
+    ) -> Self {
         let (scrollback, log_sessions, command_blocks) =
             settings.read(|s| (s.scrollback_lines, s.log_sessions, s.command_blocks));
         let replay = matches!(target, SessionTarget::Replay { .. });
@@ -413,6 +439,7 @@ impl Session {
                 effects: Vec::new(),
                 touched: false,
                 target,
+                admin,
                 start_dir,
                 status: Status::Connecting,
                 started_at: Instant::now(),
@@ -520,6 +547,7 @@ impl State {
 
     pub fn host_label(&self) -> String {
         match &self.target {
+            SessionTarget::Local if self.admin => "Administrator".to_owned(),
             SessionTarget::Local => "Local Terminal".to_owned(),
             SessionTarget::Ssh { label, .. } | SessionTarget::Device { label, .. } | SessionTarget::Replay { label, .. } => {
                 label.clone()
@@ -705,6 +733,7 @@ impl State {
 
         let services = self.services.clone();
         let target = self.target.clone();
+        let admin = self.admin;
         let start_dir = self.start_dir.clone();
         let size = self.view.term_size();
         let me = self.me.clone();
@@ -713,13 +742,21 @@ impl State {
             let sessions = services.sessions.clone();
             let opened = match target {
                 SessionTarget::Local => {
+                    // A shell with administrator rights looks for programs
+                    // where root does, and nowhere else: folders of the
+                    // user's, like Homebrew's, can be changed by any program.
                     let options = ShellOptions {
                         dir: start_dir.as_deref(),
                         marks: token.as_deref(),
+                        admin,
                     };
-                    sessions.open_local(size, options, move |_| sink)
+                    if admin {
+                        sessions.open_local_admin(size, options, move |_| sink).await
+                    } else {
+                        sessions.open_local(size, options, move |_| sink)
+                    }
                 }
-                SessionTarget::Ssh { host_id, .. } => sessions.open_ssh(host_id, size, token.as_deref(), move |_| sink).await,
+                SessionTarget::Ssh { host_id, .. } => sessions.open_ssh(host_id, size, token.as_deref(), admin, move |_| sink).await,
                 SessionTarget::Device { id, tab: Some(tab), .. } => {
                     sessions.join_device(&id, tab, size, token.as_deref().unwrap_or_default(), move |_| sink).await
                 }
@@ -740,7 +777,10 @@ impl State {
                         if state.status == Status::Connecting {
                             state.status = Status::Connected;
                         }
-                        state.wait_for_hooks(services.sessions.has_hooks(id));
+                        // A shell with administrator rights asks for the password
+                        // first: the screen shows at once, and the blocks come
+                        // with the first prompt.
+                        state.wait_for_hooks(services.sessions.has_hooks(id) && !state.admin);
                         // The size may have changed while it was connecting.
                         if !state.is_joined() {
                             state.ask_size();
@@ -1315,7 +1355,9 @@ impl State {
     }
 
     fn track_history(&mut self, bytes: &[u8]) {
-        if self.term().mode().contains(TermMode::ALT_SCREEN) {
+        // What is typed into a shell with administrator rights may be the
+        // password: none of it is kept. Its commands still come by the hooks.
+        if self.admin || self.term().mode().contains(TermMode::ALT_SCREEN) {
             return;
         }
         for &byte in bytes {

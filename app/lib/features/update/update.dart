@@ -368,7 +368,7 @@ class _Bar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tk;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(3),
+      borderRadius: rounded(3),
       child: Container(
         height: 5,
         color: t.f2,

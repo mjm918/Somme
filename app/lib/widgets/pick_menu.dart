@@ -98,7 +98,7 @@ class WPick<T> extends StatelessWidget {
               padding: const EdgeInsets.only(left: 7, right: 4),
               decoration: BoxDecoration(
                 color: t.f2.withValues(alpha: s.hovered ? t.f2.a : 0),
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: rounded(7),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -117,7 +117,7 @@ class WPick<T> extends StatelessWidget {
             padding: const EdgeInsets.only(left: 10, right: 7),
             decoration: BoxDecoration(
               color: s.hovered ? t.f2 : t.f1,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: rounded(8),
               border: Border.all(color: t.line2, width: .5),
             ),
             child: Row(
@@ -401,7 +401,7 @@ class _PickListState<T> extends State<_PickList<T>> {
                     child: Container(
                       height: _rowHeight,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(color: on ? t.accent : Colors.transparent, borderRadius: BorderRadius.circular(6)),
+                      decoration: BoxDecoration(color: on ? t.accent : Colors.transparent, borderRadius: rounded(6)),
                       child: Row(
                         children: [
                           Expanded(

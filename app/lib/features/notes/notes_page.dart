@@ -310,7 +310,7 @@ class _Place extends StatelessWidget {
           curve: Motion.smooth,
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 9),
-          decoration: BoxDecoration(color: on ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: BorderRadius.circular(8)),
+          decoration: BoxDecoration(color: on ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: rounded(8)),
           child: Row(
             children: [
               Icon(view.icon, size: 16, color: on ? t.tx : t.t2),
@@ -339,7 +339,7 @@ class _ViewSwitch extends StatelessWidget {
     return Container(
       height: 28,
       padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(color: t.f1, borderRadius: rounded(8)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

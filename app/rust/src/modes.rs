@@ -1,6 +1,7 @@
 //! What the Somme program does when it is started without a window: `--mcp`
 //! for an agent, `--service` and `--service-worker` to keep agents and
-//! schedules going while the app is closed, `--uninstall`, `--eval` to test
+//! schedules going while the app is closed, `--admin-shell` to run a shell
+//! with administrator rights on Windows, `--uninstall`, `--eval` to test
 //! the assistant, and the release tools `--update-keygen` and `--update-sign`. Each system's runner asks
 //! here first, before it starts Flutter.
 
@@ -61,6 +62,12 @@ fn run(arg: &str) -> Option<i32> {
         // Keeps agents working while the app is closed.
         mcp::SERVICE_ARG => Some(mcp::run_service()),
         mcp::WORKER_ARG => Some(mcp::run_worker()),
+        // Windows started this one with administrator rights, to run a
+        // shell for the app.
+        somme_core::terminal::admin::HELPER_ARG => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            Some(somme_core::terminal::admin::run_helper(&args))
+        }
         UNINSTALL_ARG => Some(uninstall()),
         // The builder's test suite, with the user's own LLM.
         "--eval" => {

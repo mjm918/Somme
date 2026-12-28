@@ -59,7 +59,7 @@ class TermSecretsButton extends StatelessWidget {
               curve: Motion.smooth,
               height: 26,
               padding: const EdgeInsets.symmetric(horizontal: 9),
-              decoration: BoxDecoration(color: s.hovered ? t.f3 : t.f2, borderRadius: BorderRadius.circular(7)),
+              decoration: BoxDecoration(color: s.hovered ? t.f3 : t.f2, borderRadius: rounded(7)),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -220,7 +220,7 @@ class _TermSecretsPanelState extends State<TermSecretsPanel> {
                   const SizedBox(height: 10),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(color: t.f1, borderRadius: BorderRadius.circular(8)),
+                    decoration: BoxDecoration(color: t.f1, borderRadius: rounded(8)),
                     child: names.isEmpty
                         ? SizedBox(
                             height: 28,

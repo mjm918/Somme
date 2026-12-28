@@ -59,7 +59,7 @@ async fn zsh_marks_prompts_and_commands() {
     };
     let home = Path::new(&home);
     let out = Arc::new(Collect::default());
-    let options = ShellOptions { dir: Some(home), marks: Some("t0k3n") };
+    let options = ShellOptions { dir: Some(home), marks: Some("t0k3n"), ..ShellOptions::default() };
     let size = TermSize { cols: 80, rows: 24 };
     let terminal = NativePtyGateway.spawn(size, options, out.clone()).unwrap();
 

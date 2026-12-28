@@ -42,12 +42,16 @@ class PaneNote {
 String _items(int count) => count == 1 ? '1 item' : '$count items';
 
 class TermController extends ChangeNotifier {
-  TermController(this.id, {required this.label, required this.local, this.hostId, this.deviceId, this.joinedTab, this.replay = false});
+  TermController(this.id, {required this.label, required this.local, this.hostId, this.deviceId, this.joinedTab, this.replay = false, this.admin = false});
 
   final int id;
   final String label;
   final bool local;
   final String? hostId;
+
+  /// Its shell has administrator rights: root's on a Mac, on Linux and on
+  /// a server, an elevated one on Windows.
+  final bool admin;
 
   /// The other computer of the user's this terminal runs on.
   final String? deviceId;
@@ -64,9 +68,22 @@ class TermController extends ChangeNotifier {
   /// goes, without running it.
   void Function(String text)? inserter;
 
+  /// Set by the view that shows this terminal: puts text in the command
+  /// box and nowhere else. It answers false when the box is not showing,
+  /// as a program has the keyboard.
+  bool Function(String text)? boxer;
+
   /// Puts text where the keyboard types: the command box at a prompt, the
   /// running program else.
+  ///
+  /// With administrator rights it goes to the command box or nowhere. A
+  /// program that runs as root, or the password question, never gets text
+  /// from a click elsewhere.
   void insert(String text) {
+    if (admin) {
+      _toBox(text);
+      return;
+    }
     final put = inserter;
     if (put != null) {
       put(text);
@@ -86,13 +103,33 @@ class TermController extends ChangeNotifier {
   /// when what goes to one goes to all of them. Empty with broadcast off.
   List<int> Function()? mirrors;
 
+  /// Shows a note about an administrator terminal. Set by the app.
+  static void Function(String note, {bool bad})? says;
+
+  /// Puts text in an administrator terminal's box. False, with a note,
+  /// when the box is not showing: nothing was sent.
+  bool _toBox(String text) {
+    if (boxer?.call(text) ?? false) return true;
+    says?.call('This terminal has administrator rights and is busy, so nothing was sent to it.', bad: true);
+    return false;
+  }
+
   /// Runs a script, as if it was typed and Enter pressed. With broadcast
   /// on, it runs in the tab's other terminals too.
-  void run(String script) {
+  ///
+  /// With administrator rights nothing runs from a click elsewhere, be it
+  /// a snippet, a note or a list: the script waits in the box for Enter,
+  /// and this answers false.
+  bool run(String script) {
+    if (admin) {
+      if (_toBox(script)) says?.call('This terminal has administrator rights, so the script waits in the box. Press Enter to run it.');
+      return false;
+    }
     rs.termRun(id: id, text: script);
     for (final other in mirrors?.call() ?? const <int>[]) {
       rs.termRun(id: other, text: script);
     }
+    return true;
   }
 
   String? _whenConnected;

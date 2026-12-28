@@ -312,7 +312,7 @@ class _MarkdownPreviewState extends State<MarkdownPreview> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
         color: t.f1,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: rounded(7),
         border: Border.all(color: t.accent.withValues(alpha: .75), width: 1.2),
       ),
       child: CallbackShortcuts(
@@ -432,7 +432,7 @@ class _ClickableState extends State<_Clickable> {
           duration: Motion.fast,
           curve: Motion.smooth,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(color: _over ? t.f1 : t.f1.withValues(alpha: 0), borderRadius: BorderRadius.circular(7)),
+          decoration: BoxDecoration(color: _over ? t.f1 : t.f1.withValues(alpha: 0), borderRadius: rounded(7)),
           child: widget.child,
         ),
       ),
