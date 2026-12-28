@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:somme/features/terminal/terminal_view.dart';
 import 'package:somme/core/core.dart';
 import 'package:somme/features/terminal/term_controller.dart';
 import 'package:somme/features/terminal/term_tab.dart';
@@ -123,6 +124,11 @@ void main() {
     final node = split.root as PaneSplit;
     expect(node.axis, Axis.horizontal);
     expect(node.parts.first, closeTo(.3, .01));
+
+    // Typing works at once, with no click first.
+    bool hasKeys() => FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TerminalView>()?.term == split.pane;
+    step('keys go to ${FocusManager.instance.primaryFocus}, ${WidgetsBinding.instance.lifecycleState}');
+    await waitUntil(tester, hasKeys, why: 'the keyboard');
 
     step('the count went on');
     await waitUntil(tester, () => counter.pane.blocks.lastOrNull?.command == count, why: 'the count');
