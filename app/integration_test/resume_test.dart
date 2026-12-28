@@ -13,12 +13,11 @@ import 'package:somme/src/rust/api/terminal.dart' as rs;
 
 import 'support.dart';
 
-/// Terminals come back after Somme ends without being quit. It takes two
-/// runs with one folder, an empty one at first:
+/// Terminals come back after Somme ends without being quit. It takes four
+/// runs with one folder, an empty one at first. Each does the next part:
 ///
 ///     export SOMME_DATA_DIR=$(mktemp -d /tmp/somme-resume.XXXX)
-///     flutter test integration_test/resume_test.dart -d macos   # opens them
-///     flutter test integration_test/resume_test.dart -d macos   # they are back
+///     for i in 1 2 3 4; do flutter test integration_test/resume_test.dart -d macos; done
 ///
 /// A test's app is not quit at its end, so the first run ends as a crash
 /// does, or as an update does with SOMME_RESUME_UPDATE=1. The second quits
@@ -27,7 +26,17 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   final dir = Platform.environment['SOMME_DATA_DIR'];
   final notes = File('$dir/resume-test.txt');
-  final again = dir != null && notes.existsSync();
+  final part = dir == null
+      ? 0
+      : !notes.existsSync()
+      ? 1
+      : int.parse(notes.readAsLinesSync().first);
+  Future<void> unlock(WidgetTester tester) async {
+    core.work.go(Section.hosts);
+    await waitFor(tester, find.text('Unlock'));
+    await fill(tester, 'Master password', 'correct horse battery');
+    await tester.tap(find.text('Unlock'));
+  }
 
   bool done(TermController term, String command) =>
       (term.frame?.atPrompt ?? false) && term.blocks.any((block) => block.command == command && block.phase == rs.BlockPhase.done);
@@ -43,7 +52,7 @@ void main() {
   const count = r'for i in $(seq 1 900); do echo tick $i; sleep 0.1; done';
   int ticks(TermController term) => 'tick '.allMatches(output(term, count)).length;
 
-  testWidgets('terminals are open when Somme ends', skip: dir == null || again, (tester) async {
+  testWidgets('terminals are open when Somme ends', skip: part != 1, (tester) async {
     await startRealApp();
     await tester.pumpWidget(SommeApp(testDir: dir!));
     await waitUntil(tester, () => core.work.termTabs.length == 1, why: 'the first terminal');
@@ -90,7 +99,7 @@ void main() {
     counter.pane.run(count);
     await waitUntil(tester, () => counter.pane.blocks.last.command == count, why: 'the count');
     await settle(tester, 4500);
-    notes.writeAsStringSync('$shell\n${ticks(counter.pane)}\n');
+    notes.writeAsStringSync('2\n$shell\n${ticks(counter.pane)}\n');
     expect(File('$dir/open-tabs.json').readAsStringSync(), isNot(contains('nowhere')), reason: 'names of servers are in the vault only');
     await shot(tester, 'resume-1-before');
     // As a restart for an update does, when asked. Else the app just ends.
@@ -100,8 +109,8 @@ void main() {
     }
   });
 
-  testWidgets('and are back in the next one', skip: !again, (tester) async {
-    final [shell, had, ...] = notes.readAsLinesSync();
+  testWidgets('and are back in the next one', skip: part != 2, (tester) async {
+    final [_, shell, had, ...] = notes.readAsLinesSync();
     await startRealApp();
     final clock = Stopwatch()..start();
     await tester.pumpWidget(SommeApp(testDir: dir!));
@@ -137,10 +146,7 @@ void main() {
     expect((await run(tester, left, r'yes | head -1; echo ${pipestatus[1]:-${PIPESTATUS[0]}}')).trim(), 'y\n141');
 
     step('the server waits for the vault');
-    core.work.go(Section.hosts);
-    await waitFor(tester, find.text('Unlock'));
-    await fill(tester, 'Master password', 'correct horse battery');
-    await tester.tap(find.text('Unlock'));
+    await unlock(tester);
     await waitUntil(tester, () => core.work.termTabs.length == 4, why: 'the server tab');
     expect(core.work.termTabs.map((tab) => tab.pane.label).toList(), ['Terminal', 'Terminal', 'Terminal', 'nowhere']);
 
@@ -175,6 +181,38 @@ void main() {
     await api.shutdown(keepTerminals: false);
     expect(File('$dir/open-tabs.json').existsSync(), isFalse);
     await waitUntil(tester, () => Process.runSync('kill', ['-0', shell]).exitCode != 0, why: 'the first shell to end');
+    notes.writeAsStringSync('3\n');
+  });
+
+  testWidgets('only a pinned server is open when Somme ends', skip: part != 3, (tester) async {
+    await startRealApp();
+    await tester.pumpWidget(SommeApp(testDir: dir!));
+    await waitUntil(tester, () => core.work.termTabs.length == 1, why: 'the pinned terminal');
+    expect(core.work.termTabs.single.pinned, isTrue, reason: 'after a quit only pinned ones come back');
+    await unlock(tester);
+    await waitUntil(tester, () => core.library.hosts.length == 1, why: 'the server');
+    final server = core.work.openHost(core.library.hosts.single)!;
+    core.work.togglePin(server);
+    core.work.close(core.work.termTabs.firstWhere((tab) => tab != server));
+    await settle(tester, 3000);
+    notes.writeAsStringSync('4\n');
+  });
+
+  testWidgets('and is back, once', skip: part != 4, (tester) async {
+    await startRealApp();
+    await tester.pumpWidget(SommeApp(testDir: dir!));
+    await waitUntil(tester, () => core.work.termTabs.length == 1, why: 'a terminal to type in');
+    expect(core.work.termTabs.single.pane.local, isTrue);
+    await settle(tester, 2500);
+    expect(core.work.termTabs.length, 1);
+    await unlock(tester);
+    await waitUntil(tester, () => core.work.termTabs.length == 2, why: 'the server');
+    await settle(tester, 2500);
+    expect(core.work.termTabs.where((tab) => tab.pane.hostId != null).length, 1, reason: 'one tab for one server');
+    expect((await data.pinnedLoad()).where((pin) => pin.hostId != null).length, 1);
+    expect(core.work.active, isNull, reason: 'unlocking by hand takes no one off the page');
+    core.work.back.forget();
+    await api.shutdown(keepTerminals: false);
     notes.deleteSync();
   });
 }
