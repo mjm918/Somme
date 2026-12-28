@@ -53,7 +53,9 @@ pub fn make(change: Change) -> Result<Changed, String> {
         How::Tool(tool) => (tool.apply(&text[range.clone()])?, true),
         How::Paste(new) => (new, false),
     };
-    // The code editor gives every line the file's own line break. So here.
+    // The code editor gives every line the file's own line break. So here,
+    // whatever a paste brings.
+    let new = if new.contains('\r') { new.replace("\r\n", "\n").replace('\r', "\n") } else { new };
     let put = with_breaks(new, if text.contains("\r\n") { "\r\n" } else if text.contains('\r') { "\r" } else { "\n" });
     if put == text[range.clone()] {
         return Ok(Changed::Same);
@@ -185,6 +187,17 @@ mod tests {
         big.undo();
         assert_eq!((big.text().to_string().as_str(), big.selected_text().as_str()), ("ab\n🙂cd", "b\n🙂"));
         assert!(big.dirty(), "it was changed before");
+        // It takes on the line breaks of the file.
+        for (file, breaks) in [("a\nb", "\n"), ("a\r\nb", "\r\n")] {
+            for paste in ["x\r\ny\r", "x\ny\n"] {
+                let cursor = (spot(1, 1), spot(1, 1));
+                let small = Change { range: Some(cursor), ..change(file, How::Paste(paste.into())) };
+                assert!(matches!(make(small), Ok(Changed::Text(text)) if text == format!("x{breaks}y{breaks}")));
+                let large = Change { range: Some(cursor), ..change(file, How::Paste(paste.repeat(30_000))) };
+                let Ok(Changed::Big(big)) = make(large) else { panic!("it is too much") };
+                assert_eq!(big.text().to_string(), format!("a{breaks}b{}", format!("x{breaks}y{breaks}").repeat(30_000)));
+            }
+        }
     }
 
     #[test]

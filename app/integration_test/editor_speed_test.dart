@@ -23,8 +23,11 @@ import 'package:somme/src/rust/api/editor.dart' as ed;
 
 import 'support.dart';
 
-/// Made-up JSON, about 160 letters a person on one line.
-String _json(int people, {required bool pretty}) {
+/// How the JSON is written: laid out as Format JSON does, with a person a
+/// line, or all of it on one line.
+enum _Form { laidOut, rows, oneLine }
+
+String _json(int people, _Form form) {
   final all = [
     for (var i = 0; i < people; i++)
       {
@@ -36,7 +39,11 @@ String _json(int people, {required bool pretty}) {
         'at': {'x': i, 'y': -i},
       },
   ];
-  return pretty ? const JsonEncoder.withIndent('  ').convert(all) : jsonEncode(all);
+  return switch (form) {
+    _Form.laidOut => const JsonEncoder.withIndent('  ').convert(all),
+    _Form.rows => '[\n${all.map(jsonEncode).join(',\n')}\n]',
+    _Form.oneLine => jsonEncode(all),
+  };
 }
 
 /// Longer than this and it is not waited for.
@@ -91,16 +98,18 @@ void main() {
       null => (file.find.value?.searching ?? true) ? null : file.find.value?.result?.matches.length ?? 0,
     };
 
-    for (final (name, people, pretty) in [
-      ('small, laid out', 300, true),
-      ('medium, laid out', 1400, true),
-      ('laid out', 5000, true),
-      ('one line', 2500, false),
-      ('large, laid out', 60000, true),
-      ('large, one line', 60000, false),
+    for (final (name, people, form) in [
+      ('small, laid out', 300, _Form.laidOut),
+      ('medium, laid out', 1400, _Form.laidOut),
+      ('long, laid out', 3400, _Form.laidOut),
+      ('a person a line', 3400, _Form.rows),
+      ('laid out', 5000, _Form.laidOut),
+      ('one line', 2500, _Form.oneLine),
+      ('large, laid out', 60000, _Form.laidOut),
+      ('large, one line', 60000, _Form.oneLine),
     ]) {
-      final text = _json(people, pretty: pretty);
-      final path = '${dir.path}/people-$people-$pretty.json';
+      final text = _json(people, form);
+      final path = '${dir.path}/people-$people-${form.name}.json';
       File(path).writeAsStringSync(text);
       void say(String what) => debugPrint('SPEED $name: $what');
 
@@ -147,9 +156,11 @@ void main() {
       file.bigDoc == null ? file.find.close() : file.bigDoc!.closeBar();
       await settle(tester, 300);
 
-      say(
-        '${pretty ? 'minify' : 'format'} ${await until(() => runTool(file, pretty ? ed.TextTool.minifyJson : ed.TextTool.formatJson, 'Format', whole: true), () => true)}',
-      );
+      final tool = form == _Form.laidOut ? ed.TextTool.minifyJson : ed.TextTool.formatJson;
+      final ran = await until(() => runTool(file, tool, 'Format', whole: true), () => true);
+      say('${tool.name} $ran, now in the ${file.big ? 'big' : 'code'} editor');
+      // What is drawn right after it, and until the colors are there.
+      say('the pictures after it ${[await timed(() {}), await timed(() {})]} ms, stuck ${await until(() => settle(tester, 1500), () => true)}');
       say('a key after it ${await timed(() => file.bigDoc == null ? file.code.replaceSelection('x') : file.bigDoc!.insert('x', typed: true))} ms');
       core.work.close(tab);
       await settle(tester, 300);
