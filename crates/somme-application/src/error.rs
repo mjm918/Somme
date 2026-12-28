@@ -43,6 +43,7 @@ impl AppError {
             Self::Gateway(_) => "connection",
             Self::Cloud(CloudError::SessionExpired) => "signed_out",
             Self::Cloud(CloudError::Rejected(_)) => "account",
+            Self::Cloud(CloudError::GitHubOver) => "github_off",
             Self::Cloud(CloudError::Unreachable(_)) => "offline",
             Self::NotFound(_) => "not_found",
             Self::VaultLocked => "vault_locked",

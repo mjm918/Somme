@@ -20,8 +20,10 @@ Future<StartInfo> start({String? testDir}) => RustLib.instance.api.crateApiAppSt
 /// Where events from the backend arrive. Call once, right after `start`.
 Stream<AppEvent> events() => RustLib.instance.api.crateApiAppEvents();
 
-/// Closes every terminal and port forward. Call before the app quits.
-Future<void> shutdown() => RustLib.instance.api.crateApiAppShutdown();
+/// Closes every terminal and port forward. Call before the app quits. With
+/// `keep_terminals` the shells of this computer go on, for the next Somme to
+/// open again: an update takes this one's place.
+Future<void> shutdown({required bool keepTerminals}) => RustLib.instance.api.crateApiAppShutdown(keepTerminals: keepTerminals);
 
 /// Reads the vault's state. This is the first thing to touch the system
 /// keychain, which may stop and ask the user.

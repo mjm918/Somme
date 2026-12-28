@@ -37,6 +37,7 @@ import '../src/rust/api/looks.dart' as looks_api;
 import '../src/rust/api/settings.dart' as rs;
 import '../src/rust/api/terminal.dart' as term;
 import '../theme/app_themes.dart';
+import 'open_terms.dart';
 import 'work_tab.dart';
 
 /// Everything the app knows, in one place. Screens listen to the part they
@@ -115,13 +116,16 @@ class Core {
           }
           // A downloaded update goes in place once Somme is gone. It
           // opens the next time Somme does.
+          var updating = false;
           try {
-            updates.installOnQuit();
+            updating = updates.installOnQuit();
           } on Object {
             // The update waits for the next quit.
           }
+          // After an update the terminals go on. A plain quit ends them.
+          updating ? work.back.save() : work.back.forget();
           try {
-            await api.shutdown().timeout(const Duration(seconds: 3));
+            await api.shutdown(keepTerminals: updating).timeout(const Duration(seconds: 3));
           } on Object {
             // Quitting ends them anyway.
           }
@@ -275,7 +279,8 @@ class Core {
     // The account's settings may be readable only now.
     unawaited(pullSettings());
     // The other computers are known only with the vault open.
-    unawaited(devices.refresh());
+    await devices.refresh();
+    if (vault.unlocked) work.back.openWaiting();
   }
 }
 
@@ -1008,11 +1013,30 @@ class Workspace extends ChangeNotifier {
     saveOpenFiles();
   }
 
+  /// Brings the terminals back after an update or a force quit.
+  late final back = OpenTerms(this);
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    back.changed();
+  }
+
   TermTab _add(TermController term) {
-    core.register(term);
-    final tab = TermTab(term);
+    final tab = _addTab(PaneLeaf(term));
+    active = tab;
+    _last = tab;
+    notifyListeners();
+    term.changed();
+    return tab;
+  }
+
+  TermTab _addTab(PaneNode root) {
+    final tab = TermTab.of(root);
+    tab.panes.forEach(core.register);
     // A pinned terminal comes back in the folder its shell is in, so a move
     // to another folder is written down.
+    final term = tab.panes.first;
     if (term.local) {
       String? dir;
       term.addListener(() {
@@ -1022,14 +1046,54 @@ class Workspace extends ChangeNotifier {
         if (tab.pinned) savePinned();
       });
     }
+    // Names, panes, their sizes and folders all come back with the tab.
+    tab.addListener(back.changed);
+    tab.shape.addListener(back.changed);
     // Pinned tabs stay in front of the rest.
     tabs.add(tab);
-    active = tab;
-    _last = tab;
-    notifyListeners();
-    term.changed();
     return tab;
   }
+
+  /// Adds a tab that was open when the last Somme ended, behind the others.
+  TermTab addBack(PaneNode root) {
+    final tab = _addTab(root);
+    for (final pane in tab.panes) {
+      pane.changed();
+    }
+    return tab;
+  }
+
+  /// All tabs that can come back at once are here: `front` shows.
+  void cameBack(TermTab? front) {
+    _sortPinned();
+    active = front ?? tabs.firstOrNull;
+    _last = termTab;
+    notifyListeners();
+  }
+
+  /// Puts tabs that came back later where they were in the row.
+  void sortBack(Map<TermTab, int> places) {
+    for (final pane in termTabs.expand((tab) => tab.panes)) {
+      core.register(pane);
+      pane.changed();
+    }
+    sortTabs([...termTabs.where(places.containsKey)], (a, b) => places[a]!.compareTo(places[b]!));
+    _sortPinned();
+    savePinned();
+    notifyListeners();
+  }
+
+  /// A terminal there needs nothing asked first.
+  bool canOpen(data.HostDto host) => !host.isFtp && _hasUser(host);
+  TermController hostPane(data.HostDto host) => _ssh(host.id, host.label);
+  TermController devicePane(String id, String name) => _device(id, name);
+  TermController joinedPane(String id, String name, int tab) => TermController(
+    term.termOpenJoined(deviceId: id, tab: tab, label: name),
+    label: name,
+    local: false,
+    deviceId: id,
+    joinedTab: tab,
+  );
 
   /// A new terminal on this computer. With no `dir` it starts where the
   /// local shell used last is now.
@@ -1241,15 +1305,7 @@ class Workspace extends ChangeNotifier {
       }
     }
     try {
-      return _add(
-        TermController(
-          term.termOpenJoined(deviceId: id, tab: tab, label: name),
-          label: name,
-          local: false,
-          deviceId: id,
-          joinedTab: tab,
-        ),
-      );
+      return _add(joinedPane(id, name, tab));
     } on Object catch (e) {
       core.notes.show(sayError(e), bad: true);
       return null;
@@ -1453,7 +1509,7 @@ class Workspace extends ChangeNotifier {
       }
     }
     // Servers that still wait for the vault stay pinned.
-    pins.addAll(_waitingPins.map((host) => data.PinnedTab(hostId: host)));
+    pins.addAll([..._waitingPins, ...back.waitingPins].map((host) => data.PinnedTab(hostId: host)));
     final key = pins.map((pin) => '${pin.hostId}|${pin.dir}').join('\n');
     if (key == _pinsSaved) return;
     _pinsSaved = key;
@@ -1477,6 +1533,12 @@ class Workspace extends ChangeNotifier {
     }
     _pinsOpened = true;
     _pinsSaved = pins.map((pin) => '${pin.hostId}|${pin.dir}').join('\n');
+    // After an update or a force quit all tabs come back, the pinned ones
+    // with them.
+    if (await back.open()) {
+      if (back.waits) unawaited(_askVault());
+      return;
+    }
     for (final pin in pins) {
       final hostId = pin.hostId;
       if (hostId != null) {
@@ -1494,6 +1556,13 @@ class Workspace extends ChangeNotifier {
       notifyListeners();
     }
     openWaitingPins();
+  }
+
+  /// Servers that come back need the vault. It opens by itself when it was
+  /// kept unlocked.
+  Future<void> _askVault() async {
+    await core.vault.open();
+    if (!core.vault.unlocked) core.notes.show('Your server terminals open again once you unlock the vault.');
   }
 
   /// Connects the pinned servers once the vault is open and its hosts are

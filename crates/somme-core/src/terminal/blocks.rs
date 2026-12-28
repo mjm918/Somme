@@ -89,6 +89,11 @@ impl Block {
 
     /// Marks the block done and trims its screen to the rows it used.
     pub fn finish(&mut self, exit: i32, size: GridSize) {
+        self.finish_at(exit, size, Instant::now());
+    }
+
+    /// Like [`Block::finish`], for one that was done at `now`.
+    pub fn finish_at(&mut self, exit: i32, size: GridSize, now: Instant) {
         if !self.is_live() {
             return;
         }
@@ -98,7 +103,7 @@ impl Block {
         }
         self.state = BlockState::Done {
             exit,
-            took: self.started.elapsed(),
+            took: now.saturating_duration_since(self.started),
         };
         self.term.selection = None;
         let screen = used_rows(&self.term, false).saturating_sub(self.term.grid().history_size());

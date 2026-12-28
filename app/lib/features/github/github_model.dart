@@ -39,11 +39,21 @@ class GitHubHub extends ChangeNotifier {
   Future<bool>? _looking;
 
   /// Reads once whether there is access. This can ask the keychain.
-  Future<bool> look() => _looking ??= gh.githubReady().then((has) {
-    ready = has;
-    notifyListeners();
-    return has;
-  });
+  Future<bool> look() => _looking ??= gh.githubReady().then(
+    (has) {
+      ready = has;
+      notifyListeners();
+      return has;
+    },
+    onError: (Object _) {
+      // The keychain did not answer, which does not mean signed out. The
+      // list says what is wrong, and the next look asks the keychain again.
+      _looking = null;
+      ready = true;
+      notifyListeners();
+      return true;
+    },
+  );
 
   /// Points the app at a stand-in for GitHub on this computer. Tests only.
   Future<void> useFake(String base) async {

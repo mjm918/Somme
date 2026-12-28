@@ -6816,6 +6816,7 @@ version = "0.8.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
+ "async-trait",
  "flutter_rust_bridge",
  "futures",
  "parking_lot",
@@ -7583,6 +7584,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "somme-apart"
+version = "0.8.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "somme-application"
 version = "0.8.0"
 dependencies = [
@@ -7775,6 +7783,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "somme-apart",
  "somme-application",
  "somme-domain",
  "somme-elevate",

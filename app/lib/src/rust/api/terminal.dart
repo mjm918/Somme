@@ -16,6 +16,18 @@ part 'terminal.freezed.dart';
 /// Starts the user's shell on this computer, in `dir` or the home folder.
 int termOpenLocal({String? dir}) => RustLib.instance.api.crateApiTerminalTermOpenLocal(dir: dir);
 
+/// The shells of this computer an earlier Somme left running, by name: it was
+/// updated or force quit.
+Future<List<String>> termWaiting() => RustLib.instance.api.crateApiTerminalTermWaiting();
+
+/// Goes on with one of them, by its name. Its screen comes back as it was.
+/// Should it end, reconnecting starts a new shell in `dir`.
+int termResume({required String kept, String? dir}) => RustLib.instance.api.crateApiTerminalTermResume(kept: kept, dir: dir);
+
+/// The name a terminal's shell goes on under when Somme ends, for
+/// `term_resume`. None when it ends with Somme.
+String? termKept({required int id}) => RustLib.instance.api.crateApiTerminalTermKept(id: id);
+
 /// Starts a shell on this computer with administrator rights, in `dir` or
 /// the home folder. The system asks for the rights itself: `sudo` for the
 /// password in the terminal, Windows with its own question. Somme never

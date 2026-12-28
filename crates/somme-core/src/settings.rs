@@ -286,6 +286,9 @@ pub struct Settings {
     pub trusted_folders: Vec<String>,
     /// Opens the editor files left open last time, scratch files too.
     pub reopen_files: bool,
+    /// Terminals go on while Somme is updated or force quit, and it opens
+    /// them again. Off, they end with it.
+    pub resume_terminals: bool,
     /// A double click on a file in Files opens it in the editor. Off, it is
     /// copied to the other side, as FileZilla does.
     pub edit_on_double_click: bool,
@@ -374,6 +377,7 @@ impl Default for Settings {
             auto_lock_minutes: 0,
             trusted_folders: Vec::new(),
             reopen_files: true,
+            resume_terminals: true,
             edit_on_double_click: false,
             files_columns_local: None,
             files_columns_remote: None,

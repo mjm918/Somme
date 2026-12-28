@@ -137,7 +137,7 @@ fn root_command(options: &ShellOptions<'_>) -> (CommandBuilder, Option<PathBuf>,
 }
 
 /// The current folder of a process, asked from the OS.
-fn process_cwd(pid: u32) -> Option<PathBuf> {
+pub(crate) fn process_cwd(pid: u32) -> Option<PathBuf> {
     let pid = Pid::from_u32(pid);
     let mut system = System::new();
     system.refresh_processes_specifics(
@@ -181,6 +181,10 @@ impl Terminal for LocalTerminal {
         #[cfg(not(unix))]
         let front = None;
         front.and_then(process_cwd).or_else(|| process_cwd(self.shell?))
+    }
+
+    fn shell_pid(&self) -> Option<u32> {
+        self.shell
     }
 
     fn has_hooks(&self) -> bool {

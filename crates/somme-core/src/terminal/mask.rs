@@ -34,6 +34,14 @@ impl Masker {
         self.secrets.is_empty()
     }
 
+    /// Each value, by its name.
+    pub fn pairs(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.secrets.iter().filter_map(|(value, shown)| {
+            let name = std::str::from_utf8(shown).ok()?.strip_prefix('‹')?.strip_suffix('›')?;
+            Some((name, std::str::from_utf8(value).ok()?))
+        })
+    }
+
     /// Bytes are held back, waiting for the rest of a value.
     pub fn holding(&self) -> bool {
         !self.held.is_empty()

@@ -38,9 +38,11 @@ enum EditorShow { beside, maximized, minimized }
 /// One tab: a tree of terminals. One of them has the keyboard. With
 /// broadcast on, what is typed in it goes to all of them.
 class TermTab extends WorkTab {
-  TermTab(TermController first) : root = PaneLeaf(first), _pane = first {
-    first.addListener(notifyListeners);
-    first.mirrors = () => mirrors(first);
+  TermTab(TermController first) : this.of(PaneLeaf(first));
+
+  /// A tab with its panes in place, as one that comes back.
+  TermTab.of(this.root) : _pane = _panesOf(root).first {
+    panes.forEach(_hold);
     addListener(_followGraph);
     addListener(_followRepo);
     _followRepo();
@@ -48,6 +50,48 @@ class TermTab extends WorkTab {
 
   PaneNode root;
   TermController _pane;
+
+  void _hold(TermController pane) {
+    pane.addListener(notifyListeners);
+    pane.mirrors = () => mirrors(pane);
+  }
+
+  /// Sets which pane has the keyboard, and which are large or put away.
+  void arrange({TermController? pane, TermController? maximized, List<TermController> minimized = const []}) {
+    this.minimized
+      ..clear()
+      ..addAll(minimized.where(panes.contains));
+    this.maximized = maximized;
+    // One must show.
+    if (shown.isEmpty) this.minimized.clear();
+    _pane = pane != null && shown.contains(pane) ? pane : shown.first;
+    shape.value++;
+    notifyListeners();
+  }
+
+  /// Puts the panes in the places `whole` has, which has more of them.
+  /// False when panes came or went since, and the new ones are beside the
+  /// others instead.
+  bool grow(PaneNode whole) {
+    final now = panes, all = _panesOf(whole);
+    final fresh = [
+      for (final pane in all)
+        if (!now.contains(pane)) pane,
+    ];
+    if (all.length == now.length + fresh.length) {
+      root = whole;
+      fresh.forEach(_hold);
+      shape.value++;
+      notifyListeners();
+      return true;
+    }
+    final had = _pane;
+    for (final pane in fresh) {
+      split(pane, Axis.horizontal);
+    }
+    focus(had);
+    return false;
+  }
 
   /// Bumped when panes come, go, move or change size, so the layout is
   /// built again. Output from a terminal does not bump it.
@@ -282,7 +326,9 @@ class TermTab extends WorkTab {
   }
 
   /// Every terminal, in reading order.
-  List<TermController> get panes {
+  List<TermController> get panes => _panesOf(root);
+
+  static List<TermController> _panesOf(PaneNode root) {
     final out = <TermController>[];
     void walk(PaneNode node) {
       switch (node) {
@@ -347,8 +393,7 @@ class TermTab extends WorkTab {
   /// Puts `made` next to the terminal with the keyboard, and gives it the
   /// keyboard. `before` puts it on the left or on top.
   void split(TermController made, Axis axis, {bool before = false}) {
-    made.addListener(notifyListeners);
-    made.mirrors = () => mirrors(made);
+    _hold(made);
     if (name != null) rs.termSetName(id: made.id, name: name);
     root = _split(root, _pane, made, axis, before);
     // The new pane goes beside the old one, so both must show.

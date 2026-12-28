@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons_300.dart';
@@ -402,6 +403,16 @@ class _SettingsPageState extends State<SettingsPage> {
           'remoteClipboardWrite',
           note: 'For copying from tmux or vim over SSH. A server can then replace what you copied.',
           words: 'copy',
+        ),
+      ]),
+      _Group('After an update or a force quit', [
+        toggle(
+          'Bring terminals back',
+          'resumeTerminals',
+          note: Platform.isWindows
+              ? 'Your tabs open again in the folders they were in. Servers are connected to again.'
+              : 'Shells on this computer keep running and show again when Somme opens. Servers are connected to again. Quitting Somme still ends them.',
+          words: 'resume restore sessions tabs crash reopen',
         ),
       ]),
       _Group('Files', [

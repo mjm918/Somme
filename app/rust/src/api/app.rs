@@ -261,16 +261,27 @@ pub fn events(sink: StreamSink<AppEvent>) {
     state::events().attach(sink);
 }
 
-/// Closes every terminal and port forward. Call before the app quits.
-pub async fn shutdown() {
+/// Closes every terminal and port forward. Call before the app quits. With
+/// `keep_terminals` the shells of this computer go on, for the next Somme to
+/// open again: an update takes this one's place.
+pub async fn shutdown(keep_terminals: bool) {
     let Ok(app) = state::app() else { return };
     super::agents::agents_stop();
     super::automations::stop();
     super::voice::stop();
     super::open_with::stop();
-    app.terminals.lock().clear();
     let services = app.services.clone();
-    run(async move { services.shutdown().await }).await;
+    if keep_terminals {
+        services.sessions.leave_kept();
+    }
+    app.terminals.lock().clear();
+    run(async move {
+        services.shutdown().await;
+        if !keep_terminals {
+            services.sessions.end_kept();
+        }
+    })
+    .await;
 }
 
 // ---------------------------------------------------------------- vault

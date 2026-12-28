@@ -5,16 +5,63 @@ use somme_domain::{
     Automation, Group, Host, Id, Identity, KnownHost, Note, PortForward, Repository, Sealed, Secret, Snippet,
     SshKey, VaultRepository,
 };
+use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize as _, Zeroizing};
 
 use crate::dto::{AccountStatus, MergeReport, SyncStatusView};
 use crate::error::{AppError, AppResult};
 use crate::ports::{
-    CloudAccounts, CloudError, CloudSession, EventPublisher, GatewayError, MasterKey, SecretStore, SessionStore,
+    CloudAccounts, CloudError, CloudSession, EventPublisher, GatewayError, GitHubAccess, MasterKey, SecretStore, SessionStore,
     SyncGateway, SyncOutcome, VaultData,
 };
 use crate::services::VaultService;
+
+/// A token is traded this long before it stops working, in ms.
+const RENEW_BEFORE: i64 = 10 * 60 * 1000;
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
+}
+
+/// The GitHub token as the keychain has it.
+#[derive(Serialize, Deserialize)]
+struct KeptGitHub {
+    token: String,
+    refresh: Option<String>,
+    /// In ms since 1970.
+    expires_at: Option<i64>,
+}
+
+impl KeptGitHub {
+    fn new(access: &GitHubAccess) -> Self {
+        Self {
+            token: access.token.to_string(),
+            refresh: access.refresh.as_ref().map(|refresh| refresh.to_string()),
+            expires_at: access.expires_in.map(|seconds| now() + seconds.saturating_mul(1000)),
+        }
+    }
+
+    /// Somme before 0.9 kept the token alone.
+    fn read(text: &str) -> Self {
+        serde_json::from_str(text).unwrap_or_else(|_| Self { token: text.to_owned(), refresh: None, expires_at: None })
+    }
+
+    fn write(&self) -> Zeroizing<String> {
+        Zeroizing::new(serde_json::to_string(self).unwrap_or_default())
+    }
+
+    fn token(&self) -> Zeroizing<String> {
+        Zeroizing::new(self.token.clone())
+    }
+}
+
+impl Drop for KeptGitHub {
+    fn drop(&mut self) {
+        self.token.zeroize();
+        self.refresh.zeroize();
+    }
+}
 
 pub struct SyncService {
     gateway: Arc<dyn SyncGateway>,
@@ -22,6 +69,8 @@ pub struct SyncService {
     sessions: Arc<dyn SessionStore>,
     /// The GitHub token for pull requests and issues.
     github: Arc<dyn SecretStore>,
+    /// One at a time looks at that token or trades it: a trade works once.
+    github_turn: tokio::sync::Mutex<()>,
     vault: Arc<VaultService>,
     events: Arc<dyn EventPublisher>,
     data: Arc<dyn VaultData>,
@@ -45,6 +94,7 @@ impl SyncService {
             cloud,
             sessions,
             github,
+            github_turn: tokio::sync::Mutex::new(()),
             vault,
             events,
             data,
@@ -88,15 +138,73 @@ impl SyncService {
         self.start(session?).await
     }
 
-    /// The saved GitHub token for repositories, if the user gave one. This
-    /// can ask the system keychain.
-    pub fn github_token(&self) -> Option<Zeroizing<String>> {
-        self.github.load()
+    /// Whether the user gave a GitHub token for repositories. This can ask
+    /// the system keychain.
+    pub fn has_github(&self) -> AppResult<bool> {
+        Ok(self.github.load()?.is_some())
+    }
+
+    /// The GitHub token for repositories, if the user gave one. One that is
+    /// about to stop working is traded for a new one first.
+    pub async fn github_token(&self) -> AppResult<Option<Zeroizing<String>>> {
+        let _turn = self.github_turn.lock().await;
+        let Some(kept) = self.kept_github()? else { return Ok(None) };
+        let left = kept.expires_at.map_or(i64::MAX, |at| at - now());
+        let Some(refresh) = kept.refresh.as_deref().filter(|_| left < RENEW_BEFORE) else { return Ok(Some(kept.token())) };
+        match self.renew_github(refresh).await {
+            // The old one still does for now.
+            Err(err) if left > 0 => {
+                tracing::warn!(%err, "no new GitHub token yet");
+                Ok(Some(kept.token()))
+            }
+            renewed => renewed,
+        }
+    }
+
+    /// GitHub refused `used`. Gives a token to try instead, or none when the
+    /// user must connect again.
+    pub async fn github_refused(&self, used: &str) -> AppResult<Option<Zeroizing<String>>> {
+        let _turn = self.github_turn.lock().await;
+        let Some(kept) = self.kept_github()? else { return Ok(None) };
+        if kept.token != used {
+            // It was traded while GitHub looked at the old one.
+            return Ok(Some(kept.token()));
+        }
+        match &kept.refresh {
+            Some(refresh) => self.renew_github(refresh).await,
+            None => {
+                self.github.clear()?;
+                Ok(None)
+            }
+        }
+    }
+
+    fn kept_github(&self) -> AppResult<Option<KeptGitHub>> {
+        Ok(self.github.load()?.map(|text| KeptGitHub::read(&text)))
+    }
+
+    /// Trades `refresh` for a new token and saves that. Only when GitHub is
+    /// done with it is the old one forgotten: with no network it stays.
+    async fn renew_github(&self, refresh: &str) -> AppResult<Option<Zeroizing<String>>> {
+        let session = self.sessions.load().ok_or(CloudError::SessionExpired)?;
+        match self.cloud.renew_github_access(&session, refresh).await {
+            Ok(access) => {
+                if let Err(err) = self.github.save(&KeptGitHub::new(&access).write()) {
+                    tracing::warn!(%err, "the new GitHub token lasts until Somme quits");
+                }
+                Ok(Some(access.token))
+            }
+            Err(CloudError::GitHubOver) => {
+                self.github.clear()?;
+                Ok(None)
+            }
+            Err(err) => Err(err.into()),
+        }
     }
 
     /// Asks GitHub in the browser to let Somme use the user's repositories,
     /// and saves the token. Needs a Somme sign-in. `cancel_sign_in` stops it.
-    pub async fn connect_github(&self) -> AppResult<Zeroizing<String>> {
+    pub async fn connect_github(&self) -> AppResult<()> {
         let session = self.sessions.load().ok_or(CloudError::SessionExpired)?;
         let (cancel, cancelled) = oneshot::channel();
         *self.cancel_sign_in.lock().unwrap_or_else(PoisonError::into_inner) = Some(cancel);
@@ -109,18 +217,13 @@ impl SyncService {
         if !access.scope.split(',').any(|scope| scope.trim() == "repo") {
             return Err(CloudError::Rejected("GitHub did not give access to your repositories".into()).into());
         }
-        self.github.save(&access.token)?;
-        Ok(access.token)
+        let _turn = self.github_turn.lock().await;
+        Ok(self.github.save(&KeptGitHub::new(&access).write())?)
     }
 
-    /// Forgets the GitHub token, as when GitHub stops taking it.
     /// Where on github.com the user can let Somme see more organizations.
     pub async fn github_access_page(&self) -> AppResult<String> {
         Ok(self.cloud.github_access_page().await?)
-    }
-
-    pub fn forget_github(&self) -> AppResult<()> {
-        Ok(self.github.clear()?)
     }
 
     pub fn cancel_sign_in(&self) {

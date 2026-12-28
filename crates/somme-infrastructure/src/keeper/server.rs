@@ -1,0 +1,316 @@
+//! The keeper itself: `Somme --keep-shells`. It starts shells, passes on
+//! what is typed and printed, and holds on to them while no Somme is there.
+
+use std::collections::HashMap;
+use std::io;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use somme_application::ports::{OutputSink, PtyGateway, ShellOptions, TermSize, Terminal};
+
+use super::tape::{Item, Screen, Tape};
+use super::wire::{self, Here, Kind, Live, Spawn, Started, Which};
+use super::Place;
+use crate::pty::NativePtyGateway;
+
+/// With no shell left and no Somme there, it goes after this long.
+const IDLE: Duration = Duration::from_secs(30);
+/// A Somme that reads nothing for this long is let go of: it hangs.
+const STUCK: Duration = Duration::from_secs(60);
+
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The Somme that shows a shell.
+struct Viewer {
+    link: u64,
+    out: UnixStream,
+}
+
+struct State {
+    tape: Tape,
+    memo: Option<String>,
+    viewer: Option<Viewer>,
+    /// The shell ended, and why.
+    ended: Option<Option<String>>,
+}
+
+impl State {
+    /// Sends a frame to the Somme that shows this shell, or lets go of it.
+    fn tell(&mut self, kind: Kind, body: &[u8]) {
+        if let Some(viewer) = &mut self.viewer
+            && let Err(err) = wire::write(&mut viewer.out, kind, body)
+        {
+            tracing::info!(%err, "Somme went away");
+            let _ = viewer.out.shutdown(std::net::Shutdown::Both);
+            self.viewer = None;
+        }
+    }
+}
+
+struct Shell {
+    id: String,
+    marks: Option<String>,
+    state: Mutex<State>,
+    keeper: std::sync::Weak<Keeper>,
+}
+
+impl OutputSink for Shell {
+    fn data(&self, bytes: &[u8]) {
+        let mut state = lock(&self.state);
+        state.tape.output(bytes);
+        state.tell(Kind::Output, bytes);
+    }
+
+    fn closed(&self, reason: Option<String>) {
+        let told = {
+            let mut state = lock(&self.state);
+            state.ended = Some(reason.clone());
+            state.tell(Kind::Closed, &serde_json::to_vec(&reason).unwrap_or_default());
+            state.viewer.is_some()
+        };
+        // With no one there, how it ended waits for the next Somme.
+        if told && let Some(keeper) = self.keeper.upgrade() {
+            lock(&keeper.shells).remove(&self.id);
+        }
+    }
+}
+
+type Kept = (Arc<Shell>, Arc<dyn Terminal>);
+
+struct Keeper {
+    shells: Mutex<HashMap<String, Kept>>,
+    links: AtomicUsize,
+    next_link: AtomicU64,
+}
+
+/// One link that is open, counted until it goes, however it does.
+struct Open(Arc<Keeper>);
+
+impl Open {
+    fn new(keeper: &Arc<Keeper>) -> Self {
+        keeper.links.fetch_add(1, Ordering::SeqCst);
+        Self(keeper.clone())
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.links.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Runs until there is nothing left to keep. `place` names it.
+pub fn run(place: &Place) -> io::Result<()> {
+    std::fs::create_dir_all(place.dir())?;
+    private(place.dir())?;
+    // One keeper of a name at a time. The lock goes with the process.
+    let Some(_mark) = somme_apart::hold(&place.lock())? else { return Ok(()) };
+    let socket = place.socket();
+    let _ = std::fs::remove_file(&socket);
+    let listener = UnixListener::bind(&socket)?;
+    let keeper = Arc::new(Keeper { shells: Mutex::default(), links: AtomicUsize::new(0), next_link: AtomicU64::new(1) });
+    let watched = keeper.clone();
+    let path = socket.clone();
+    std::thread::spawn(move || {
+        let mut busy = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            if watched.links.load(Ordering::SeqCst) > 0 || !lock(&watched.shells).is_empty() {
+                busy = Instant::now();
+            } else if busy.elapsed() > IDLE {
+                // A Somme that comes in this moment sees the socket gone, or
+                // the link end, and starts another.
+                let _ = std::fs::remove_file(&path);
+                std::process::exit(0);
+            }
+        }
+    });
+    let owner = somme_apart::user();
+    for link in listener.incoming() {
+        let Ok(link) = link else {
+            std::thread::sleep(Duration::from_millis(50));
+            continue;
+        };
+        // The folder is only this user's already.
+        if somme_apart::peer(&link) != Some(owner) {
+            continue;
+        }
+        let open = Open::new(&keeper);
+        std::thread::spawn(move || {
+            if let Err(err) = open.0.serve(link) {
+                tracing::info!(%err, "a link to Somme ended");
+            }
+        });
+    }
+    Ok(())
+}
+
+/// Only this user may look into the folder.
+pub(super) fn private(dir: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+}
+
+/// These calls never wait for anything but the shell taking the bytes.
+fn wait<T>(work: impl Future<Output = T>) -> T {
+    let mut work = std::pin::pin!(work);
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    loop {
+        if let std::task::Poll::Ready(done) = work.as_mut().poll(&mut context) {
+            return done;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+impl Keeper {
+    fn serve(self: &Arc<Self>, mut link: UnixStream) -> io::Result<()> {
+        link.set_write_timeout(Some(STUCK))?;
+        let Some((kind, body)) = wire::read(&mut link)? else { return Ok(()) };
+        match kind {
+            Kind::Spawn => {
+                let ask: Spawn = wire::json(&body)?;
+                match self.spawn(&ask, &link) {
+                    Ok((shell, terminal)) => self.stay(&shell, &terminal, link),
+                    Err(why) => wire::write(&mut link, Kind::No, why.as_bytes()),
+                }
+            }
+            Kind::Attach => {
+                let which: Which = wire::json(&body)?;
+                let found = lock(&self.shells).get(&which.id).cloned();
+                let Some((shell, terminal)) = found else {
+                    return wire::write(&mut link, Kind::No, b"That terminal has ended.");
+                };
+                if !self.attach(&shell, &terminal, &link)? {
+                    return wire::write(&mut link, Kind::No, b"Another Somme shows that terminal.");
+                }
+                self.stay(&shell, &terminal, link)
+            }
+            Kind::List => {
+                // Never both locks at once in this order: others take the
+                // shell's first.
+                let shells: Vec<Arc<Shell>> = lock(&self.shells).values().map(|(shell, _)| shell.clone()).collect();
+                let here: Vec<Here> = shells.iter().map(|shell| Here { id: shell.id.clone(), taken: lock(&shell.state).viewer.is_some() }).collect();
+                wire::write_json(&mut link, Kind::Shells, &here)
+            }
+            Kind::End | Kind::EndAll => {
+                let gone: Vec<Kept> = if kind == Kind::EndAll {
+                    lock(&self.shells).drain().map(|(_, kept)| kept).collect()
+                } else {
+                    let which: Which = wire::json(&body)?;
+                    lock(&self.shells).remove(&which.id).into_iter().collect()
+                };
+                for (_, terminal) in &gone {
+                    wait(terminal.close());
+                }
+                wire::write_json(&mut link, Kind::Shells, &Vec::<Here>::new())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn viewer(&self, link: &UnixStream) -> io::Result<Viewer> {
+        Ok(Viewer { link: self.next_link.fetch_add(1, Ordering::SeqCst), out: link.try_clone()? })
+    }
+
+    fn spawn(self: &Arc<Self>, ask: &Spawn, link: &UnixStream) -> Result<Kept, String> {
+        let size: TermSize = ask.size.into();
+        let shell = Arc::new(Shell {
+            id: uuid::Uuid::new_v4().simple().to_string(),
+            marks: ask.marks.clone(),
+            state: Mutex::new(State { tape: Tape::new(size), memo: None, viewer: None, ended: None }),
+            keeper: Arc::downgrade(self),
+        });
+        // Nothing it prints goes out before Somme knows it started.
+        let mut state = lock(&shell.state);
+        let options = ShellOptions { dir: ask.dir.as_deref().map(Path::new), marks: ask.marks.as_deref(), ..ShellOptions::default() };
+        let terminal = NativePtyGateway.spawn(size, options, shell.clone()).map_err(|err| err.to_string())?;
+        lock(&self.shells).insert(shell.id.clone(), (shell.clone(), terminal.clone()));
+        let started = started(&shell, &terminal, None);
+        state.viewer = Some(self.viewer(link).map_err(|err| err.to_string())?);
+        state.tell(Kind::Started, &serde_json::to_vec(&started).unwrap_or_default());
+        drop(state);
+        Ok((shell, terminal))
+    }
+
+    /// Tells a Somme that came back all that happened, and stays with it.
+    /// False when another one shows the shell.
+    fn attach(&self, shell: &Arc<Shell>, terminal: &Arc<dyn Terminal>, link: &UnixStream) -> io::Result<bool> {
+        let mut guard = lock(&shell.state);
+        let state = &mut *guard;
+        if state.viewer.is_some() {
+            return Ok(false);
+        }
+        let mut viewer = self.viewer(link)?;
+        let out = &mut viewer.out;
+        wire::write_json(out, Kind::Started, &started(shell, terminal, state.memo.clone()))?;
+        if let Some(screen) = &state.tape.screen {
+            wire::write(out, Kind::Age, &(screen.at.elapsed().as_millis() as u64).to_be_bytes())?;
+            wire::write(out, Kind::Before, &wire::numbered(wire::pack(screen.size), &screen.bytes))?;
+        }
+        for item in &state.tape.items {
+            match item {
+                Item::Output { at, bytes } => {
+                    wire::write(out, Kind::Age, &(at.elapsed().as_millis() as u64).to_be_bytes())?;
+                    wire::write(out, Kind::Printed, bytes)?;
+                }
+                Item::Size(size) => wire::write(out, Kind::Sized, &wire::pack(*size).to_be_bytes())?,
+            }
+        }
+        wire::write_json(out, Kind::Live, &Live { gap: state.tape.gap, at: state.tape.end })?;
+        if let Some(reason) = &state.ended {
+            wire::write_json(out, Kind::Closed, reason)?;
+            lock(&self.shells).remove(&shell.id);
+        }
+        state.viewer = Some(viewer);
+        Ok(true)
+    }
+
+    /// Does what Somme says about one shell, until it goes away.
+    fn stay(&self, shell: &Arc<Shell>, terminal: &Arc<dyn Terminal>, mut link: UnixStream) -> io::Result<()> {
+        let mine = lock(&shell.state).viewer.as_ref().map(|viewer| viewer.link);
+        let result = loop {
+            let (kind, body) = match wire::read(&mut link) {
+                Ok(Some(frame)) => frame,
+                Ok(None) => break Ok(()),
+                Err(err) => break Err(err),
+            };
+            match kind {
+                Kind::Input => {
+                    let _ = wait(terminal.write(&body));
+                }
+                Kind::Resize => {
+                    if let Ok(size) = wire::json::<wire::Size>(&body) {
+                        let size: TermSize = size.into();
+                        lock(&shell.state).tape.size(size);
+                        let _ = wait(terminal.resize(size));
+                    }
+                }
+                Kind::Screen => {
+                    // The place in the output, the size, and the screen.
+                    if let Some((at, rest)) = wire::split_number(&body)
+                        && let Some((size, bytes)) = wire::split_number(rest)
+                    {
+                        lock(&shell.state).tape.written(at, Screen { at: Instant::now(), size: wire::unpack(size), bytes: bytes.to_vec() });
+                    }
+                }
+                Kind::Memo => lock(&shell.state).memo = String::from_utf8(body).ok(),
+                _ => {}
+            }
+        };
+        let mut state = lock(&shell.state);
+        if state.viewer.as_ref().map(|viewer| viewer.link) == mine {
+            state.viewer = None;
+        }
+        result
+    }
+}
+
+fn started(shell: &Shell, terminal: &Arc<dyn Terminal>, memo: Option<String>) -> Started {
+    Started { id: shell.id.clone(), hooks: terminal.has_hooks(), marks: shell.marks.clone(), pid: terminal.shell_pid(), memo }
+}

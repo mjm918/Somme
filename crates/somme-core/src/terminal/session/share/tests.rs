@@ -27,13 +27,13 @@ impl SessionWatcher for Quiet {
     fn clipboard(&self, _text: String) {}
 }
 
-struct Place {
+pub(in crate::terminal::session) struct Place {
     services: Arc<Services>,
     settings: Arc<SettingsStore>,
     _dir: tempfile::TempDir,
 }
 
-fn place() -> Place {
+pub(in crate::terminal::session) fn place() -> Place {
     runtime::init().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let (events, _) = mpsc::unbounded();
@@ -65,7 +65,7 @@ impl Place {
         session
     }
 
-    fn host(&self, blocks: bool, size: GridSize) -> Session {
+    pub(in crate::terminal::session) fn host(&self, blocks: bool, size: GridSize) -> Session {
         self.session(SessionTarget::Ssh { host_id: Id::nil(), label: "box".into() }, "host", blocks, size)
     }
 
@@ -75,7 +75,7 @@ impl Place {
     }
 }
 
-fn size(columns: usize, lines: usize) -> GridSize {
+pub(in crate::terminal::session) fn size(columns: usize, lines: usize) -> GridSize {
     GridSize { columns, lines, ..GridSize::default() }
 }
 
@@ -88,7 +88,7 @@ fn join(host: &Session, name: &str, view: TermSize) -> (Joined, Feed) {
     host.join(join).unwrap_or_else(|why| panic!("{why}"))
 }
 
-fn print(session: &Session, bytes: &[u8]) {
+pub(in crate::terminal::session) fn print(session: &Session, bytes: &[u8]) {
     session.with(|state| state.take_output(bytes.to_vec()));
 }
 
@@ -110,7 +110,7 @@ fn deliver(feed: &mut Feed, copy: &Session) -> usize {
 }
 
 /// All a session shows, in words.
-fn shown(session: &Session) -> String {
+pub(in crate::terminal::session) fn shown(session: &Session) -> String {
     use std::fmt::Write as _;
     session.look(|state| {
         let now = frame::frame(state, 0, CursorShapeSetting::Block, false);
@@ -158,7 +158,7 @@ fn mark(mark: &Mark) -> String {
 
 /// A shell's first minutes: a welcome, a few commands, one that fills the
 /// screen, a line that was wrong, and one still running.
-fn a_session() -> Vec<u8> {
+pub(in crate::terminal::session) fn a_session() -> Vec<u8> {
     let prompt = |exit: i32, cwd: &str| mark(&Mark::Prompt { exit, cwd: Some(cwd.into()) });
     let ran = |command: &str| format!("\x1b[?2004l{}{}", mark(&Mark::Accepted), mark(&Mark::Command(command.into())));
     [

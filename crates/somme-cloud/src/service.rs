@@ -6,8 +6,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand::Rng;
 use sha2::{Digest, Sha256};
 
-use crate::domain::{Account, CloudError, GitHubConfig, GitHubSignIn, GitHubToken, SessionView, SyncCredentials};
-use crate::github::GitHub;
+use crate::domain::{Account, CloudError, GitHubConfig, GitHubRenewal, GitHubSignIn, GitHubToken, SessionView, SyncCredentials};
+use crate::github::{GitHub, GitHubAccess};
 use crate::platform::Provisioner;
 use crate::store::AccountStore;
 
@@ -94,6 +94,22 @@ impl AccountService {
             .github
             .access(&request.code, &request.redirect_uri, &request.code_verifier)
             .await?;
+        self.hand_out(&account, access).await
+    }
+
+    /// A new GitHub token for the app's old one, which works for some hours
+    /// only. It too must be the signed-in user's: someone else's can't be
+    /// made to live longer here.
+    pub async fn renew_github_token(&self, session: &str, request: &GitHubRenewal) -> Result<GitHubToken, CloudError> {
+        let account = self.authenticate(session).await?;
+        if request.refresh_token.is_empty() || request.refresh_token.len() > 512 {
+            return Err(CloudError::Invalid("That is not a GitHub token.".into()));
+        }
+        let access = self.github.renew(&request.refresh_token).await?;
+        self.hand_out(&account, access).await
+    }
+
+    async fn hand_out(&self, account: &Account, access: GitHubAccess) -> Result<GitHubToken, CloudError> {
         if access.user.id != account.github_id {
             self.github.revoke(&access.token).await;
             return Err(CloudError::Invalid(format!(
@@ -104,6 +120,8 @@ impl AccountService {
         Ok(GitHubToken {
             token: access.token,
             scope: access.scope,
+            expires_in: access.expires_in,
+            refresh_token: access.refresh_token,
         })
     }
 
@@ -172,7 +190,6 @@ pub mod tests {
 
     use super::*;
     use crate::domain::GitHubUser;
-    use crate::github::GitHubAccess;
 
     #[derive(Default)]
     pub struct FakeProvisioner {
@@ -217,9 +234,19 @@ pub mod tests {
             let user = self.user(code, redirect_uri, verifier).await?;
             Ok(GitHubAccess {
                 token: format!("gho_for_{}", user.login),
+                refresh_token: Some(format!("ghr_for_{}", user.id)),
+                expires_in: Some(28_800),
                 user,
                 scope: "repo".into(),
             })
+        }
+
+        /// `ghr_for_N` is GitHub user N's. Any other is over.
+        async fn renew(&self, refresh_token: &str) -> Result<GitHubAccess, CloudError> {
+            let id = refresh_token.strip_prefix("ghr_for_").ok_or(CloudError::GitHubOver)?;
+            let mut access = self.access(&format!("user-{id}"), "", "").await?;
+            access.token = format!("gho_again_for_{}", access.user.login);
+            Ok(access)
         }
 
         async fn revoke(&self, token: &str) {
@@ -262,6 +289,27 @@ pub mod tests {
         assert!(matches!(err, Some(CloudError::Invalid(_))), "another GitHub user");
         assert_eq!(*github.revoked.lock().unwrap(), ["gho_for_user5"]);
         assert!(matches!(svc.github_token("bogus", &sign_in("user-4")).await, Err(CloudError::Unauthorized)));
+    }
+
+    #[tokio::test]
+    async fn gives_a_new_github_token_only_to_the_same_user() {
+        let (_dir, svc, _, github) = service_with_github().await;
+        let session = svc.sign_in_with_github(&sign_in("user-4")).await.unwrap();
+        let first = svc.github_token(&session.token, &sign_in("user-4")).await.unwrap();
+        assert_eq!(first.expires_in, Some(28_800));
+        let renewal = |refresh: &str| GitHubRenewal { refresh_token: refresh.into() };
+        let next = svc.renew_github_token(&session.token, &renewal(&first.refresh_token.unwrap())).await.unwrap();
+        assert_eq!(next.token, "gho_again_for_user4");
+        assert!(next.refresh_token.is_some());
+
+        let err = svc.renew_github_token(&session.token, &renewal("ghr_for_5")).await.err();
+        assert!(matches!(err, Some(CloudError::Invalid(_))), "another GitHub user's");
+        assert_eq!(*github.revoked.lock().unwrap(), ["gho_again_for_user5"]);
+        let err = svc.renew_github_token(&session.token, &renewal("used")).await.err();
+        assert!(matches!(err, Some(CloudError::GitHubOver)));
+        let err = svc.renew_github_token(&session.token, &renewal("")).await.err();
+        assert!(matches!(err, Some(CloudError::Invalid(_))));
+        assert!(matches!(svc.renew_github_token("bogus", &renewal("ghr_for_4")).await, Err(CloudError::Unauthorized)));
     }
 
     #[tokio::test]

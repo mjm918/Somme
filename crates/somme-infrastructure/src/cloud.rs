@@ -60,9 +60,24 @@ struct CredentialsBody {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct TokenBody {
     token: String,
     scope: String,
+    // An older Somme Cloud sends neither.
+    expires_in: Option<i64>,
+    refresh_token: Option<String>,
+}
+
+impl From<TokenBody> for GitHubAccess {
+    fn from(body: TokenBody) -> Self {
+        Self {
+            token: Zeroizing::new(body.token),
+            scope: body.scope,
+            expires_in: body.expires_in,
+            refresh: body.refresh_token.map(Zeroizing::new),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -210,10 +225,24 @@ impl CloudAccounts for HttpCloudClient {
             return Err(Self::rejection(response).await);
         }
         let body: TokenBody = response.json().await.map_err(unreachable)?;
-        Ok(GitHubAccess {
-            token: Zeroizing::new(body.token),
-            scope: body.scope,
-        })
+        Ok(body.into())
+    }
+
+    async fn renew_github_access(&self, session: &CloudSession, refresh: &str) -> Result<GitHubAccess, CloudError> {
+        let response = self
+            .http
+            .post(format!("{}/v1/github/renew", self.base))
+            .bearer_auth(session.token.as_str())
+            .json(&serde_json::json!({ "refreshToken": refresh }))
+            .send()
+            .await
+            .map_err(unreachable)?;
+        match response.status() {
+            StatusCode::UNAUTHORIZED => Err(CloudError::SessionExpired),
+            StatusCode::FORBIDDEN => Err(CloudError::GitHubOver),
+            status if !status.is_success() => Err(Self::rejection(response).await),
+            _ => Ok(response.json::<TokenBody>().await.map_err(unreachable)?.into()),
+        }
     }
 
     async fn github_access_page(&self) -> Result<String, CloudError> {

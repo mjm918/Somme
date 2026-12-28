@@ -56,6 +56,10 @@ impl CloudAccounts for NoCloud {
         unimplemented!()
     }
 
+    async fn renew_github_access(&self, _: &CloudSession, _: &str) -> Result<GitHubAccess, CloudError> {
+        unimplemented!()
+    }
+
     async fn github_access_page(&self) -> Result<String, CloudError> {
         unimplemented!()
     }
@@ -80,8 +84,8 @@ impl SessionStore for NoSessions {
 struct NoSecret;
 
 impl SecretStore for NoSecret {
-    fn load(&self) -> Option<zeroize::Zeroizing<String>> {
-        None
+    fn load(&self) -> Result<Option<zeroize::Zeroizing<String>>, GatewayError> {
+        Ok(None)
     }
 
     fn save(&self, _: &str) -> Result<(), GatewayError> {

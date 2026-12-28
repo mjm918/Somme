@@ -5,6 +5,7 @@ members = [
     "crates/somme-application",
     "crates/somme-infrastructure",
     "crates/somme-elevate",
+    "crates/somme-apart",
     "crates/somme-ai",
     "crates/somme-automation",
     "crates/somme-patch",
@@ -31,6 +32,7 @@ somme-domain = { path = "crates/somme-domain" }
 somme-application = { path = "crates/somme-application" }
 somme-infrastructure = { path = "crates/somme-infrastructure" }
 somme-elevate = { path = "crates/somme-elevate" }
+somme-apart = { path = "crates/somme-apart" }
 somme-ai = { path = "crates/somme-ai" }
 somme-automation = { path = "crates/somme-automation" }
 somme-patch = { path = "crates/somme-patch" }

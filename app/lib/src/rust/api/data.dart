@@ -113,6 +113,13 @@ Future<List<PinnedTab>> pinnedLoad() => RustLib.instance.api.crateApiDataPinnedL
 
 Future<void> pinnedSave({required List<PinnedTab> tabs}) => RustLib.instance.api.crateApiDataPinnedSave(tabs: tabs);
 
+/// The terminal tabs of a Somme that was updated or force quit, as
+/// `open_tabs_save` got them.
+String? openTabsLoad() => RustLib.instance.api.crateApiDataOpenTabsLoad();
+
+/// Writes the open terminal tabs down. None when nothing is to come back.
+void openTabsSave({String? tabs}) => RustLib.instance.api.crateApiDataOpenTabsSave(tabs: tabs);
+
 /// The recorded sessions of one host, or of this computer's own terminals
 /// when `host_id` is None. Newest first.
 Future<List<LogDto>> logsList({String? hostId}) => RustLib.instance.api.crateApiDataLogsList(hostId: hostId);

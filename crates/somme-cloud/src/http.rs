@@ -13,7 +13,7 @@ use tower_governor::governor::GovernorConfigBuilder;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::trace::TraceLayer;
 
-use crate::domain::{CloudError, GitHubConfig, GitHubSignIn, GitHubToken, SessionView, SyncCredentials};
+use crate::domain::{CloudError, GitHubConfig, GitHubRenewal, GitHubSignIn, GitHubToken, SessionView, SyncCredentials};
 use crate::service::AccountService;
 
 const BODY_LIMIT: usize = 16 * 1024;
@@ -25,6 +25,7 @@ impl IntoResponse for CloudError {
         let status = match &self {
             Self::Invalid(_) => StatusCode::BAD_REQUEST,
             Self::BadCredentials | Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::GitHubOver => StatusCode::FORBIDDEN,
             Self::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Self::Provisioning(_) | Self::GitHub(_) => StatusCode::BAD_GATEWAY,
         };
@@ -63,6 +64,14 @@ async fn github_token(
     Ok(Json(svc.github_token(bearer(&headers)?, &req).await?))
 }
 
+async fn renew_github_token(
+    State(svc): State<Shared>,
+    headers: HeaderMap,
+    Json(req): Json<GitHubRenewal>,
+) -> Result<Json<GitHubToken>, CloudError> {
+    Ok(Json(svc.renew_github_token(bearer(&headers)?, &req).await?))
+}
+
 async fn logout(State(svc): State<Shared>, headers: HeaderMap) -> Result<StatusCode, CloudError> {
     svc.logout(bearer(&headers)?).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -82,6 +91,7 @@ pub fn routes(svc: Shared) -> Router {
         .route("/v1/sessions/github", post(sign_in_with_github))
         .route("/v1/sessions/current", delete(logout))
         .route("/v1/github/token", post(github_token))
+        .route("/v1/github/renew", post(renew_github_token))
         .route("/v1/sync/credentials", post(credentials))
         .with_state(svc)
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
@@ -181,6 +191,21 @@ mod tests {
         assert_eq!(body["token"], "gho_for_user3");
         assert_eq!(body["scope"], "repo");
         let (status, _) = call(&app, post_json("/v1/github/token", body_for(&good.code))).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "needs a session");
+
+        let renew = |refresh: &str| {
+            let mut req = post_json("/v1/github/renew", json!({ "refreshToken": refresh }));
+            req.headers_mut().insert(header::AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
+            req
+        };
+        let (status, body) = call(&app, renew("ghr_for_3")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["token"], "gho_again_for_user3");
+        assert_eq!(body["refreshToken"], "ghr_for_3");
+        assert_eq!(body["expiresIn"], 28_800);
+        let (status, _) = call(&app, renew("used")).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "GitHub is done with it");
+        let (status, _) = call(&app, post_json("/v1/github/renew", json!({ "refreshToken": "ghr_for_3" }))).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "needs a session");
     }
 

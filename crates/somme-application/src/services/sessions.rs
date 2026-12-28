@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use dashmap::DashMap;
@@ -6,7 +7,7 @@ use somme_domain::{Id, new_id};
 
 use crate::error::{AppError, AppResult};
 use crate::ports::{
-    ConnectContext, DeviceGateway, GatewayError, OutputSink, PtyGateway, RemoteFs, ShellOptions, SshGateway, TermSize,
+    ConnectContext, DeviceGateway, GatewayError, OutputSink, PtyGateway, RemoteFs, Replay, ShellOptions, SshGateway, TermSize,
     Terminal,
 };
 use crate::services::{ConnectionPlanner, SnippetService};
@@ -28,6 +29,10 @@ impl OutputSink for TrackedSink {
         self.sessions.remove(&self.id);
         self.inner.closed(reason);
     }
+
+    fn replay(&self, piece: Replay) {
+        self.inner.replay(piece);
+    }
 }
 
 pub struct SessionService {
@@ -38,6 +43,8 @@ pub struct SessionService {
     ctx: ConnectContext,
     sessions: Sessions,
     devices: OnceLock<Arc<dyn DeviceGateway>>,
+    /// Somme ends, and its kept shells go on: closing one only lets go of it.
+    leaving: AtomicBool,
 }
 
 impl SessionService {
@@ -56,6 +63,7 @@ impl SessionService {
             ctx,
             sessions: Arc::new(DashMap::new()),
             devices: OnceLock::new(),
+            leaving: AtomicBool::new(false),
         }
     }
 
@@ -125,6 +133,50 @@ impl SessionService {
         Ok(id)
     }
 
+    /// Shells an earlier Somme left running, with none showing them.
+    pub fn waiting(&self) -> Vec<String> {
+        self.pty.waiting()
+    }
+
+    /// Goes on with one of them.
+    pub fn resume_local<F>(&self, kept: &str, make_sink: F) -> AppResult<Id>
+    where
+        F: FnOnce(Id) -> Arc<dyn OutputSink>,
+    {
+        let id = new_id();
+        let sink = self.track(id, make_sink(id));
+        let terminal = self.pty.resume(kept, sink)?;
+        self.sessions.insert(id, terminal);
+        Ok(id)
+    }
+
+    /// The name of a shell that goes on when Somme ends, to resume it by.
+    pub fn kept(&self, id: Id) -> Option<String> {
+        self.sessions.get(&id)?.kept().map(str::to_owned)
+    }
+
+    pub fn keep_screen(&self, id: Id, at: u64, size: TermSize, screen: &[u8]) {
+        if let Ok(terminal) = self.get(id) {
+            terminal.keep_screen(at, size, screen);
+        }
+    }
+
+    pub fn keep_memo(&self, id: Id, memo: &str) {
+        if let Ok(terminal) = self.get(id) {
+            terminal.keep_memo(memo);
+        }
+    }
+
+    /// From here on, closing lets kept shells go on: the next Somme resumes them.
+    pub fn leave_kept(&self) {
+        self.leaving.store(true, Ordering::SeqCst);
+    }
+
+    /// Ends every kept shell, those no one shows too.
+    pub fn end_kept(&self) {
+        self.pty.end_all();
+    }
+
     /// A shell on this computer with administrator rights. The system asks
     /// the user for them, so this may wait for the answer.
     pub async fn open_local_admin<F>(&self, size: TermSize, options: ShellOptions<'_>, make_sink: F) -> AppResult<Id>
@@ -164,6 +216,9 @@ impl SessionService {
 
     pub async fn close(&self, id: Id) {
         if let Some((_, terminal)) = self.sessions.remove(&id) {
+            if terminal.kept().is_some() && self.leaving.load(Ordering::SeqCst) {
+                return;
+            }
             terminal.close().await;
         }
     }

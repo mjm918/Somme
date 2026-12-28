@@ -273,7 +273,15 @@ class TermController extends ChangeNotifier {
     });
   }
 
+  String? _kept;
+
+  /// The name a shell on this computer goes on under when Somme ends
+  /// without being quit. Null while there is none.
+  String? get kept => _kept ??= local && !replay && !admin ? rs.termKept(id: id) : null;
+
   void signal(TermSignal signal) {
+    // It may have ended, or be a new one.
+    if (signal == TermSignal.statusChanged) _kept = null;
     if (signal == TermSignal.bell) bell.value++;
     if (signal == TermSignal.phaseChanged) phase.value++;
     changed();

@@ -366,6 +366,17 @@ impl State {
         if !self.guests.iter().any(whose) {
             return;
         }
+        let parts = self.written();
+        for guest in self.guests.iter().filter(|guest| whose(guest)) {
+            let mut all = Mark::Fresh.encode(&guest.token);
+            all.extend(self.size_mark(guest).encode(&guest.token));
+            all.extend(join_parts(&parts, &guest.token));
+            guest.send_whole(all);
+        }
+    }
+
+    /// The whole screen as it is now, as output that draws it again.
+    pub(super) fn written(&mut self) -> Vec<Part> {
         // Drawing held back until the program says it is done shows now.
         let term = match self.blocks.as_mut().and_then(Blocks::live_mut) {
             Some(block) => &mut block.term,
@@ -410,29 +421,19 @@ impl State {
             parts.extend(newest.into_iter().rev().flatten());
         }
         parts.push(Part::Bytes(self.unfinished.bytes().to_vec()));
-
-        for guest in self.guests.iter().filter(|guest| whose(guest)) {
-            let mut all = Mark::Fresh.encode(&guest.token);
-            all.extend(self.size_mark(guest).encode(&guest.token));
-            for part in &parts {
-                match part {
-                    Part::Mark(mark) => all.extend(mark.encode(&guest.token)),
-                    Part::Text(text) => all.extend(text.as_bytes()),
-                    Part::Bytes(bytes) => all.extend(bytes),
-                    Part::Nothing => {}
-                }
-            }
-            guest.send_whole(all);
-        }
+        parts
     }
 
     // ---- the side that joined
 
     /// Takes a mark only the Somme of a joined tab sends.
     pub(super) fn on_shared_mark(&mut self, mark: Mark) {
-        if !self.is_joined() {
+        // Somme's own screen, written down for a shell that goes on without
+        // it, has these too. No other local shell may send them.
+        if !self.is_joined() && !self.past.drawing {
             return;
         }
+        let now = self.past.now();
         match mark {
             Mark::Fresh => self.start_over(),
             Mark::Size { columns, lines, sized_for } => {
@@ -462,7 +463,7 @@ impl State {
                 let state = if past.kind == PastKind::Accepted { BlockState::Accepted } else { BlockState::Running };
                 let mut block = Block::new(past.command, past.cwd, None, state, term);
                 block.startup = past.kind == PastKind::Startup;
-                block.started = block.started.checked_sub(past.age).unwrap_or(block.started);
+                block.started = now.checked_sub(past.age).unwrap_or(now);
                 blocks.list.push(block);
                 self.emit_once(SessionEvent::PhaseChanged);
             }
@@ -515,7 +516,7 @@ impl State {
 /// The largest screen a joined tab may ask this computer to hold.
 const MOST_GRID: usize = 1_000;
 
-enum Part {
+pub(super) enum Part {
     Mark(Mark),
     Text(String),
     Bytes(Vec<u8>),
@@ -530,6 +531,20 @@ impl Part {
             Self::Mark(_) | Self::Nothing => 64,
         }
     }
+}
+
+/// The parts as one piece of output, with marks that carry `token`.
+pub(super) fn join_parts(parts: &[Part], token: &str) -> Vec<u8> {
+    let mut all = Vec::new();
+    for part in parts {
+        match part {
+            Part::Mark(mark) => all.extend(mark.encode(token)),
+            Part::Text(text) => all.extend(text.as_bytes()),
+            Part::Bytes(bytes) => all.extend(bytes),
+            Part::Nothing => {}
+        }
+    }
+    all
 }
 
 /// One block, with its last `most` rows at the most.
@@ -562,4 +577,4 @@ fn write_block(block: &mut Block, most: usize) -> [Part; 3] {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

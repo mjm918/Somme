@@ -98,7 +98,8 @@ class UpdateModel extends ChangeNotifier {
   };
 
   /// Somme is quitting: puts a downloaded update in place once it is gone.
-  void installOnQuit() => up.updateInstallOnQuit();
+  /// False when there is none.
+  bool installOnQuit() => up.updateInstallOnQuit();
 
   /// Hides the update until a newer one comes out.
   void later() {
@@ -125,10 +126,12 @@ class UpdateModel extends ChangeNotifier {
       return;
     }
     // The script waits for Somme to be gone.
+    // The terminals go on, and the new one shows them again.
+    core.work.back.save();
     try {
-      await api.shutdown().timeout(const Duration(seconds: 3));
+      await api.shutdown(keepTerminals: true).timeout(const Duration(seconds: 3));
     } on Object {
-      // Quitting ends them anyway.
+      // Quitting lets go of them anyway.
     }
     exit(0);
   }

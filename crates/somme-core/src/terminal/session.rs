@@ -3,6 +3,7 @@
 //! Nothing here draws. The screen is told when something changed, then asks
 //! for a frame (`terminal::frame`) and the rows it needs.
 
+mod past;
 pub mod share;
 
 use std::future::Future;
@@ -20,7 +21,7 @@ use alacritty_terminal::vte::ansi::Processor;
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use parking_lot::Mutex;
-use somme_application::ports::{OutputSink, ShellOptions, TermSize};
+use somme_application::ports::{OutputSink, Replay, ShellOptions, TermSize};
 use somme_domain::Id;
 use tokio::sync::mpsc as io_mpsc;
 use tokio::task::JoinHandle;
@@ -38,6 +39,7 @@ use crate::terminal::marks::{Mark, MarkScanner, Piece};
 use crate::terminal::mask::{self, Masker};
 use crate::terminal::mouse::{self, ReportButton, ReportKind};
 use crate::terminal::snapshot::Unfinished;
+use past::Past;
 use share::Guest;
 
 /// How long a new terminal waits for the shell hooks before showing a classic screen.
@@ -187,12 +189,16 @@ impl Blocks {
 
 enum Output {
     Data(Vec<u8>),
+    Replay(Replay),
     Closed(Option<String>),
 }
 
 enum Io {
     Write(Vec<u8>),
     Resize(TermSize),
+    /// The screen written down, for a shell that goes on without Somme.
+    Screen { at: u64, size: TermSize, bytes: Vec<u8> },
+    Memo(zeroize::Zeroizing<String>),
 }
 
 struct ChannelSink(mpsc::UnboundedSender<Output>);
@@ -204,6 +210,10 @@ impl OutputSink for ChannelSink {
 
     fn closed(&self, reason: Option<String>) {
         let _ = self.0.unbounded_send(Output::Closed(reason));
+    }
+
+    fn replay(&self, piece: Replay) {
+        let _ = self.0.unbounded_send(Output::Replay(piece));
     }
 }
 
@@ -283,6 +293,9 @@ pub struct State {
     /// The shell has administrator rights: root's, through `sudo`, on this
     /// computer or a server; an elevated one on Windows.
     pub admin: bool,
+    /// A shell that goes on from an earlier run of Somme, and this session's
+    /// tie to it.
+    past: Past,
     /// Where a local shell starts. Unset means the home folder.
     start_dir: Option<PathBuf>,
     pub status: Status,
@@ -391,7 +404,7 @@ impl Session {
         settings: Arc<SettingsStore>,
         watcher: Arc<dyn SessionWatcher>,
     ) -> Self {
-        Self::start(target, false, start_dir, services, settings, watcher)
+        Self::start(target, false, None, start_dir, services, settings, watcher)
     }
 
     /// Like [`Session::open`], for a shell with administrator rights. The
@@ -403,12 +416,26 @@ impl Session {
         settings: Arc<SettingsStore>,
         watcher: Arc<dyn SessionWatcher>,
     ) -> Self {
-        Self::start(target, true, start_dir, services, settings, watcher)
+        Self::start(target, true, None, start_dir, services, settings, watcher)
+    }
+
+    /// Goes on with a shell of this computer that an earlier Somme left
+    /// running, by the name [`State::kept`] gave there. Reconnecting after it
+    /// ended starts a new one in `start_dir`.
+    pub fn resume(
+        kept: String,
+        start_dir: Option<PathBuf>,
+        services: Arc<Services>,
+        settings: Arc<SettingsStore>,
+        watcher: Arc<dyn SessionWatcher>,
+    ) -> Self {
+        Self::start(SessionTarget::Local, false, Some(kept), start_dir, services, settings, watcher)
     }
 
     fn start(
         target: SessionTarget,
         admin: bool,
+        resume: Option<String>,
         start_dir: Option<PathBuf>,
         services: Arc<Services>,
         settings: Arc<SettingsStore>,
@@ -440,6 +467,7 @@ impl Session {
                 touched: false,
                 target,
                 admin,
+                past: Past::of(resume),
                 start_dir,
                 status: Status::Connecting,
                 started_at: Instant::now(),
@@ -494,6 +522,12 @@ impl Session {
         work(&self.0.state.lock())
     }
 
+    /// Looks, and leaves what the watcher was told as it is: for questions
+    /// that are not about the screen.
+    pub fn look_only<T>(&self, work: impl FnOnce(&State) -> T) -> T {
+        work(&self.0.state.lock())
+    }
+
     /// Opens (or reopens) the connection. Screen contents are kept.
     pub fn connect(&self) {
         self.0.with(State::connect);
@@ -508,6 +542,10 @@ impl Session {
 
 impl State {
     fn emit(&mut self, event: SessionEvent) {
+        // What happened before is not news. All of it is told at its end.
+        if self.past.replaying {
+            return;
+        }
         self.effects.push(Effect::Event(event));
         self.touched = true;
     }
@@ -689,8 +727,9 @@ impl State {
         self.led = false;
         self.sized_for = None;
         self.set_size(self.view);
+        let resume = self.past.start();
         // A new secret for each shell, so output from programs cannot fake marks.
-        let token = self.blocks.is_some().then(|| uuid::Uuid::new_v4().simple().to_string());
+        let token = (self.blocks.is_some() && resume.is_none()).then(|| uuid::Uuid::new_v4().simple().to_string());
         self.scanner = token.as_deref().map(MarkScanner::new).unwrap_or_default();
         let size = self.size;
         if let Some(blocks) = self.blocks.as_mut() {
@@ -716,6 +755,7 @@ impl State {
                         log.flush();
                     }
                     state.notify();
+                    state.keep_soon();
                     state.masker.holding()
                 });
                 // The start of a secret came last: show it if no rest follows.
@@ -733,6 +773,7 @@ impl State {
 
         let services = self.services.clone();
         let target = self.target.clone();
+        let resumed = resume.is_some();
         let admin = self.admin;
         let start_dir = self.start_dir.clone();
         let size = self.view.term_size();
@@ -741,6 +782,7 @@ impl State {
             let sink: Arc<dyn OutputSink> = Arc::new(ChannelSink(output_tx));
             let sessions = services.sessions.clone();
             let opened = match target {
+                SessionTarget::Local if let Some(kept) = &resume => sessions.resume_local(kept, move |_| sink),
                 SessionTarget::Local => {
                     // A shell with administrator rights looks for programs
                     // where root does, and nowhere else: folders of the
@@ -774,13 +816,14 @@ impl State {
                 match opened {
                     Ok(id) => {
                         state.session_id = Some(id);
+                        state.past.kept = services.sessions.kept(id).is_some();
                         if state.status == Status::Connecting {
                             state.status = Status::Connected;
                         }
                         // A shell with administrator rights asks for the password
                         // first: the screen shows at once, and the blocks come
                         // with the first prompt.
-                        state.wait_for_hooks(services.sessions.has_hooks(id) && !state.admin);
+                        state.wait_for_hooks(services.sessions.has_hooks(id) && !state.admin && !resumed);
                         // The size may have changed while it was connecting.
                         if !state.is_joined() {
                             state.ask_size();
@@ -860,7 +903,9 @@ impl State {
 
     fn handle_output(&mut self, output: Output) {
         match output {
+            Output::Replay(piece) => self.on_replay(piece),
             Output::Data(bytes) => {
+                self.past.printed(bytes.len());
                 let bytes = if self.masker.is_empty() { bytes } else { self.masker.mask(&bytes) };
                 self.take_output(bytes);
             }
@@ -891,7 +936,7 @@ impl State {
             self.status = Status::Connected;
             self.emit(SessionEvent::StatusChanged);
         }
-        if let Some(log) = self.log.as_mut() {
+        if let Some(log) = self.log.as_mut().filter(|_| !self.past.replaying) {
             log.write(&bytes);
         }
         if self.blocks.is_some() {
@@ -907,6 +952,7 @@ impl State {
     }
 
     fn closed(&mut self, reason: Option<String>) {
+        self.past.end();
         self.io = None;
         self.session_id = None;
         let size = self.size;
@@ -951,6 +997,7 @@ impl State {
         let fresh = self.new_block_term();
         let keep_history = self.settings.read(|s| s.keep_history);
         let history = self.settings.read(|s| s.scrollback_lines).max(1_000);
+        let now = self.past.now();
         let Some(blocks) = self.blocks.as_mut() else { return };
         match mark {
             Mark::Prompt { exit, cwd } => {
@@ -967,7 +1014,7 @@ impl State {
                     blocks.list.extend(Block::startup(startup, size));
                 }
                 if let Some(block) = blocks.live_mut() {
-                    block.finish(exit, size);
+                    block.finish_at(exit, size, now);
                     if blocks::clears_screen(&block.command) {
                         blocks.list.clear();
                         self.layout_epoch += 1;
@@ -997,7 +1044,9 @@ impl State {
                 }
                 let command = blocks.pending.take().unwrap_or_default();
                 let branch = blocks.git.as_ref().map(|git| git.branch.clone());
-                blocks.list.push(Block::new(command, blocks.cwd.clone(), branch, BlockState::Accepted, fresh));
+                let mut block = Block::new(command, blocks.cwd.clone(), branch, BlockState::Accepted, fresh);
+                block.started = now;
+                blocks.list.push(block);
             }
             Mark::Path(path) => {
                 blocks.path = Some(path);
@@ -1013,7 +1062,7 @@ impl State {
                         // Drop the shell's redraw of the line; the block shows the command itself.
                         block.term = fresh;
                         block.state = BlockState::Running;
-                        block.started = Instant::now();
+                        block.started = now;
                         if !command.is_empty() {
                             block.command = command.clone();
                         }
@@ -1021,7 +1070,8 @@ impl State {
                     Some(_) => {}
                     None => {
                         let branch = blocks.git.as_ref().map(|git| git.branch.clone());
-                        let block = Block::new(command.clone(), blocks.cwd.clone(), branch, BlockState::Running, fresh);
+                        let mut block = Block::new(command.clone(), blocks.cwd.clone(), branch, BlockState::Running, fresh);
+                        block.started = now;
                         blocks.list.push(block);
                     }
                 }
@@ -1037,7 +1087,7 @@ impl State {
 
     /// Looks up the branch and changes for the shell's folder in the background.
     fn refresh_git(&mut self) {
-        if !self.is_local() {
+        if !self.is_local() || self.past.replaying {
             return;
         }
         let Some(dir) = self.blocks.as_ref().and_then(|b| b.cwd.clone()) else { return };
@@ -1112,6 +1162,9 @@ impl State {
 
     /// Looks up the GitHub repository of the shell's folder, here or on the server.
     fn refresh_repo(&mut self) {
+        if self.past.replaying {
+            return;
+        }
         let Some(dir) = self.blocks.as_ref().and_then(|b| b.cwd.clone()) else { return };
         let disk = self.disk();
         let me = self.me.clone();
@@ -1190,6 +1243,7 @@ impl State {
         let keys = zeroize::Zeroizing::new(mask::hook_keys(&text));
         self.send(keys.to_vec());
         self.secrets = Some(LoadedSecrets { label: label.to_owned(), names: pairs.iter().map(|(n, _)| (*n).to_owned()).collect() });
+        self.keep_memo();
         self.emit(SessionEvent::StatusChanged);
         self.notify();
         Ok(())
@@ -1203,6 +1257,7 @@ impl State {
         let text = format!("unset {}", loaded.names.join(" "));
         self.send(mask::hook_keys(&text));
         self.secrets = None;
+        self.keep_memo();
         self.emit(SessionEvent::StatusChanged);
         self.notify();
         Ok(())
@@ -1237,6 +1292,8 @@ impl State {
             self.selected = None;
             self.selected_all = false;
             self.write_down(None);
+            // What was cleared must not come back with the shell.
+            self.keep_screen();
             self.notify();
         }
     }
@@ -1244,7 +1301,9 @@ impl State {
     fn drain_term_events(&mut self) {
         let events = std::mem::take(&mut *self.listener.0.lock());
         // The Somme a joined tab runs in answers the program's questions.
-        let answers = !self.is_joined();
+        // What was asked before Somme came back is answered or forgotten.
+        let replaying = self.past.replaying;
+        let answers = !self.is_joined() && !replaying;
         for event in events {
             match event {
                 TermEvent::PtyWrite(_) | TermEvent::ColorRequest(..) | TermEvent::TextAreaSizeRequest(_) if !answers => {}
@@ -1261,7 +1320,7 @@ impl State {
                 TermEvent::Bell => self.emit(SessionEvent::Bell),
                 // Old logs never touch the clipboard; live servers only when allowed.
                 TermEvent::ClipboardStore(_, text) => {
-                    if !self.is_replay() && self.settings.read(|s| s.remote_clipboard_write) {
+                    if !self.is_replay() && !replaying && self.settings.read(|s| s.remote_clipboard_write) {
                         self.effects.push(Effect::Clipboard(text));
                     }
                 }
@@ -1393,6 +1452,11 @@ impl State {
         }
         let changed = view.columns != self.view.columns || view.lines != self.view.lines;
         self.view = view;
+        if self.past.replaying {
+            // It takes this size once it is up to date.
+            self.past.viewed = true;
+            return;
+        }
         if changed && self.is_joined() {
             self.ask_size();
         }
@@ -1419,10 +1483,10 @@ impl State {
                 block.resize(size);
             }
         }
-        if let Some(log) = self.log.as_mut() {
+        if let Some(log) = self.log.as_mut().filter(|_| !self.past.replaying) {
             log.resize(size.columns, size.lines);
         }
-        if let Some(io) = self.io.as_ref().filter(|_| !self.is_joined()) {
+        if let Some(io) = self.io.as_ref().filter(|_| !self.is_joined() && !self.past.replaying) {
             let _ = io.send(Io::Resize(size.term_size()));
         }
         self.tell_sizes();
@@ -1438,6 +1502,7 @@ impl State {
         }
         self.term_mut().grid_mut().clear_history();
         self.write_down(None);
+        self.keep_screen();
         // Ask the shell to redraw its prompt on a clean screen.
         self.send(b"\x0c".to_vec());
         self.layout_epoch += 1;
@@ -1552,6 +1617,14 @@ async fn write_loop(services: Arc<Services>, id: Id, mut rx: io_mpsc::UnboundedR
         let result = match message {
             Io::Write(bytes) => services.sessions.write(id, &bytes).await,
             Io::Resize(size) => services.sessions.resize(id, size).await,
+            Io::Screen { at, size, bytes } => {
+                services.sessions.keep_screen(id, at, size, &bytes);
+                Ok(())
+            }
+            Io::Memo(memo) => {
+                services.sessions.keep_memo(id, &memo);
+                Ok(())
+            }
         };
         if let Err(err) = result {
             tracing::debug!(%err, "terminal write failed");

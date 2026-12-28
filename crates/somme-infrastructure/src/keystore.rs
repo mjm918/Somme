@@ -32,7 +32,17 @@ impl KeyringStore {
     }
 
     pub fn get_secret(&self) -> Option<Zeroizing<String>> {
-        self.entry().ok()?.get_password().ok().map(Zeroizing::new)
+        self.read_secret().ok().flatten()
+    }
+
+    /// Like [`Self::get_secret`], but tells a keychain that did not answer
+    /// from one that has no such secret.
+    pub fn read_secret(&self) -> Result<Option<Zeroizing<String>>, CryptoError> {
+        match self.entry()?.get_password() {
+            Ok(secret) => Ok(Some(Zeroizing::new(secret))),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(CryptoError::KeyStore(e.to_string())),
+        }
     }
 
     pub fn set_secret(&self, secret: &str) -> Result<(), CryptoError> {
@@ -89,14 +99,21 @@ impl KeyringSecret {
 }
 
 impl SecretStore for KeyringSecret {
-    fn load(&self) -> Option<Zeroizing<String>> {
-        self.cache().get_or_insert_with(|| self.keyring.get_secret()).clone()
+    fn load(&self) -> Result<Option<Zeroizing<String>>, GatewayError> {
+        let mut cache = self.cache();
+        if let Some(known) = &*cache {
+            return Ok(known.clone());
+        }
+        // Only an answer is kept: a keychain that was locked is asked again.
+        let read = self.keyring.read_secret().map_err(|err| GatewayError::Io(err.to_string()))?;
+        *cache = Some(read.clone());
+        Ok(read)
     }
 
     fn save(&self, secret: &str) -> Result<(), GatewayError> {
-        self.keyring.set_secret(secret).map_err(|err| GatewayError::Io(err.to_string()))?;
+        // Used for as long as Somme runs, also when the keychain won't take it.
         *self.cache() = Some(Some(Zeroizing::new(secret.to_owned())));
-        Ok(())
+        self.keyring.set_secret(secret).map_err(|err| GatewayError::Io(err.to_string()))
     }
 
     fn clear(&self) -> Result<(), GatewayError> {

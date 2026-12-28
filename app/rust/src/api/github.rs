@@ -2,53 +2,61 @@
 
 use std::future::Future;
 use std::path::Path;
+use std::sync::Arc;
 
 use flutter_rust_bridge::frb;
 use parking_lot::Mutex;
+use somme_application::error::AppResult;
+use somme_application::services::SyncService;
 use somme_core::git::diff;
 use somme_core::github::api::{self, GitHub};
 use somme_core::github::repo::{self, Repo};
+use zeroize::Zeroizing;
 
 use super::app::{run, ApiError};
 use super::git::{file_diff, FileDiff};
 use super::terminal::term_disk;
 use crate::state;
 
-/// The client, once there is a token. The keychain is asked once, as each
-/// ask can show a prompt.
-struct Access {
-    client: Option<GitHub>,
-    looked: bool,
+/// The user's GitHub token, as the core keeps it and trades it for new ones.
+struct Kept(Arc<SyncService>);
+
+fn given(token: AppResult<Option<Zeroizing<String>>>) -> Result<Zeroizing<String>, api::ApiError> {
+    match token {
+        Ok(Some(token)) => Ok(token),
+        Ok(None) => Err(api::ApiError::Unauthorized),
+        Err(err) => Err(api::ApiError::Failed(err.to_string())),
+    }
 }
 
-static ACCESS: Mutex<Access> = Mutex::new(Access { client: None, looked: false });
+#[async_trait::async_trait]
+impl api::Tokens for Kept {
+    async fn token(&self) -> Result<Zeroizing<String>, api::ApiError> {
+        given(self.0.github_token().await)
+    }
 
-fn off() -> ApiError {
-    ApiError::new("github_off", "Connect GitHub first.")
+    async fn refused(&self, used: &str) -> Result<Zeroizing<String>, api::ApiError> {
+        given(self.0.github_refused(used).await)
+    }
 }
+
+/// The client, made once. A test puts its own here.
+static CLIENT: Mutex<Option<GitHub>> = Mutex::new(None);
 
 fn client() -> Result<GitHub, ApiError> {
-    let mut access = ACCESS.lock();
-    if !access.looked {
-        access.looked = true;
-        access.client = state::app()?.services.sync.github_token().and_then(|token| GitHub::new(token).ok());
+    let mut client = CLIENT.lock();
+    if let Some(client) = &*client {
+        return Ok(client.clone());
     }
-    access.client.clone().ok_or_else(off)
+    let made = GitHub::new(Arc::new(Kept(state::app()?.services.sync.clone()))).map_err(told)?;
+    Ok(client.insert(made).clone())
 }
 
-/// Turns GitHub's errors into the app's. A refused token is dropped, so the
+/// Turns GitHub's errors into the app's. With no token it takes any more, the
 /// user is asked to connect again.
 fn told(err: api::ApiError) -> ApiError {
     match err {
-        api::ApiError::Unauthorized => {
-            if let Ok(app) = state::app() {
-                let _ = app.services.sync.forget_github();
-            }
-            let mut access = ACCESS.lock();
-            access.client = None;
-            access.looked = true;
-            ApiError::new("github_off", err.to_string())
-        }
+        api::ApiError::Unauthorized => ApiError::new("github_off", err.to_string()),
         api::ApiError::Failed(why) => ApiError::new("github", why),
     }
 }
@@ -72,28 +80,22 @@ pub fn github_use_fake(base: String) -> Result<(), ApiError> {
         return Err(ApiError::new("github", "Only a test can do this."));
     }
     let client = GitHub::fake(&base).map_err(told)?;
-    let mut access = ACCESS.lock();
-    access.client = Some(client);
-    access.looked = true;
+    *CLIENT.lock() = Some(client);
     Ok(())
 }
 
 /// Whether GitHub gave Somme access to the user's repositories. The first
-/// ask reads the keychain.
-pub async fn github_ready() -> bool {
-    run(async { client().is_ok() }).await
+/// ask reads the keychain. A keychain that won't answer is an error.
+pub async fn github_ready() -> Result<bool, ApiError> {
+    let sync = state::app()?.services.sync.clone();
+    Ok(run(async move { sync.has_github() }).await?)
 }
 
 /// Asks GitHub, in the browser, to let Somme see the user's repositories.
 /// `cancel_sign_in` stops the wait.
 pub async fn github_connect() -> Result<(), ApiError> {
     let sync = state::app()?.services.sync.clone();
-    let token = run(async move { sync.connect_github().await }).await?;
-    let client = GitHub::new(token).map_err(told)?;
-    let mut access = ACCESS.lock();
-    access.client = Some(client);
-    access.looked = true;
-    Ok(())
+    Ok(run(async move { sync.connect_github().await }).await?)
 }
 
 /// Somme's page on github.com, where the user can let it see more

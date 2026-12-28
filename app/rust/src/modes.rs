@@ -1,5 +1,6 @@
 //! What the Somme program does when it is started without a window: `--mcp`
-//! for an agent, `--service` and `--service-worker` to keep agents and
+//! for an agent, `--keep-shells` to hold the terminals' shells while the
+//! app is away, `--service` and `--service-worker` to keep agents and
 //! schedules going while the app is closed, `--admin-shell` to run a shell
 //! with administrator rights on Windows, `--uninstall`, `--eval` to test
 //! the assistant, and the release tools `--update-keygen` and `--update-sign`. Each system's runner asks
@@ -33,6 +34,7 @@ fn uninstall() -> i32 {
         eprintln!("Could not stop Somme from starting at login: {err:#}");
         code = 1;
     }
+    somme_core::services::end_kept_shells(&data_dir);
     if data_dir.exists() {
         // A Somme started again asks again, and the service sees it is off and stops.
         let mut settings = Settings::load(&data_dir);
@@ -62,6 +64,12 @@ fn run(arg: &str) -> Option<i32> {
         // Keeps agents working while the app is closed.
         mcp::SERVICE_ARG => Some(mcp::run_service()),
         mcp::WORKER_ARG => Some(mcp::run_worker()),
+        // Holds the terminals' shells, so they go on when the app is updated
+        // or force quit.
+        somme_core::services::KEEP_ARG => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            Some(somme_core::services::run_keeper(&args))
+        }
         // Windows started this one with administrator rights, to run a
         // shell for the app.
         somme_core::terminal::admin::HELPER_ARG => {

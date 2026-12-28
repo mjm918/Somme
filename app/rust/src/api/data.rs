@@ -654,6 +654,21 @@ pub async fn pinned_save(tabs: Vec<PinnedTab>) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// The terminal tabs of a Somme that was updated or force quit, as
+/// `open_tabs_save` got them.
+#[frb(sync)]
+pub fn open_tabs_load() -> Option<String> {
+    somme_core::pinned::load_open(&state::app().ok()?.services.data_dir)
+}
+
+/// Writes the open terminal tabs down. None when nothing is to come back.
+#[frb(sync)]
+pub fn open_tabs_save(tabs: Option<String>) {
+    if let Ok(app) = state::app() {
+        somme_core::pinned::save_open(&app.services.data_dir, tabs.as_deref());
+    }
+}
+
 // ---------------------------------------------------------------- session logs
 
 /// One recorded terminal session.

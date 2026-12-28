@@ -245,6 +245,33 @@ pub fn term_open_local(dir: Option<String>) -> Result<u64, ApiError> {
     open(SessionTarget::Local, dir)
 }
 
+/// The shells of this computer an earlier Somme left running, by name: it was
+/// updated or force quit.
+pub async fn term_waiting() -> Vec<String> {
+    let Ok(app) = state::app() else { return Vec::new() };
+    let sessions = app.services.sessions.clone();
+    tokio::task::spawn_blocking(move || sessions.waiting()).await.unwrap_or_default()
+}
+
+/// Goes on with one of them, by its name. Its screen comes back as it was.
+/// Should it end, reconnecting starts a new shell in `dir`.
+#[frb(sync)]
+pub fn term_resume(kept: String, dir: Option<String>) -> Result<u64, ApiError> {
+    let app = state::app()?;
+    let id = app.next_id();
+    let dir = dir.filter(|dir| !dir.is_empty()).map(PathBuf::from);
+    let session = Session::resume(kept, dir, app.services.clone(), app.settings.clone(), Arc::new(Watcher(id)));
+    app.terminals.lock().insert(id, session);
+    Ok(id)
+}
+
+/// The name a terminal's shell goes on under when Somme ends, for
+/// `term_resume`. None when it ends with Somme.
+#[frb(sync)]
+pub fn term_kept(id: u64) -> Option<String> {
+    session(id)?.look_only(|state| state.kept())
+}
+
 /// Starts a shell on this computer with administrator rights, in `dir` or
 /// the home folder. The system asks for the rights itself: `sudo` for the
 /// password in the terminal, Windows with its own question. Somme never

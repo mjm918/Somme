@@ -106,6 +106,11 @@ impl MarkScanner {
         }
     }
 
+    /// The secret the marks carry, and the start of one that is not whole yet.
+    pub fn state(&self) -> (&str, &[u8]) {
+        (&self.token, &self.pending)
+    }
+
     pub fn scan(&mut self, input: &[u8], mut each: impl FnMut(Piece<'_>)) {
         let joined;
         let data: &[u8] = if self.pending.is_empty() {

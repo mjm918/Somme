@@ -17,6 +17,9 @@ pub trait GitHub: Send + Sync {
     async fn user(&self, code: &str, redirect_uri: &str, code_verifier: &str) -> Result<GitHubUser, CloudError>;
     /// Who signed in, and the token, which the server does not keep.
     async fn access(&self, code: &str, redirect_uri: &str, code_verifier: &str) -> Result<GitHubAccess, CloudError>;
+    /// A new token for one that gets old, and whose it is. Works once for
+    /// each `refresh_token`.
+    async fn renew(&self, refresh_token: &str) -> Result<GitHubAccess, CloudError>;
     /// Ends a token GitHub gave out.
     async fn revoke(&self, token: &str);
 }
@@ -27,6 +30,10 @@ pub struct GitHubAccess {
     pub token: String,
     /// The scopes the user granted, comma separated as GitHub sends them.
     pub scope: String,
+    /// Seconds until the token stops working, and what trades for the next
+    /// one: GitHub sends both when the app's tokens expire.
+    pub expires_in: Option<i64>,
+    pub refresh_token: Option<String>,
 }
 
 pub struct GitHubApp {
@@ -39,6 +46,8 @@ pub struct GitHubApp {
 struct TokenReply {
     access_token: Option<String>,
     scope: Option<String>,
+    expires_in: Option<i64>,
+    refresh_token: Option<String>,
     error: Option<String>,
 }
 
@@ -55,19 +64,14 @@ impl GitHubApp {
         })
     }
 
-    /// Trades the code for a token and asks GitHub whose it is.
-    async fn exchange(&self, code: &str, redirect_uri: &str, code_verifier: &str) -> Result<GitHubAccess, CloudError> {
-        let reply: TokenReply = self
-            .http
+    /// Asks GitHub for a token, with the app's own secret added.
+    async fn ask(&self, what: &[(&str, &str)]) -> Result<TokenReply, CloudError> {
+        let app = [("client_id", self.client_id.as_str()), ("client_secret", self.client_secret.as_str())];
+        let form: Vec<(&str, &str)> = app.iter().chain(what).copied().collect();
+        self.http
             .post(TOKEN_URL)
             .header("Accept", "application/json")
-            .form(&[
-                ("client_id", self.client_id.as_str()),
-                ("client_secret", self.client_secret.as_str()),
-                ("code", code),
-                ("redirect_uri", redirect_uri),
-                ("code_verifier", code_verifier),
-            ])
+            .form(&form)
             .send()
             .await
             .map_err(github)?
@@ -75,35 +79,44 @@ impl GitHubApp {
             .map_err(github)?
             .json()
             .await
-            .map_err(github)?;
+            .map_err(github)
+    }
+
+    /// Trades the code for a token and asks GitHub whose it is.
+    async fn exchange(&self, code: &str, redirect_uri: &str, code_verifier: &str) -> Result<GitHubAccess, CloudError> {
+        let what = [("code", code), ("redirect_uri", redirect_uri), ("code_verifier", code_verifier)];
+        let reply = self.ask(&what).await?;
         let Some(token) = reply.access_token else {
             tracing::info!(error = reply.error.as_deref().unwrap_or("none"), "GitHub refused the code");
             return Err(CloudError::BadCredentials);
         };
-        let user = self
-            .http
-            .get(format!("{API_BASE}/user"))
-            .bearer_auth(&token)
-            .header("Accept", "application/vnd.github+json")
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(github);
-        let user = match user {
-            Ok(response) => response.json::<GitHubUser>().await.map_err(github),
-            Err(err) => Err(err),
-        };
-        match user {
+        match self.owner(&token).await {
             Ok(user) => Ok(GitHubAccess {
                 user,
                 token,
                 scope: reply.scope.unwrap_or_default(),
+                expires_in: reply.expires_in,
+                refresh_token: reply.refresh_token,
             }),
             Err(err) => {
                 GitHub::revoke(self, &token).await;
                 Err(err)
             }
         }
+    }
+
+    /// Whose token it is.
+    async fn owner(&self, token: &str) -> Result<GitHubUser, CloudError> {
+        let user = self
+            .http
+            .get(format!("{API_BASE}/user"))
+            .bearer_auth(token)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(github);
+        user?.json().await.map_err(github)
     }
 }
 
@@ -122,6 +135,41 @@ impl GitHub for GitHubApp {
 
     async fn access(&self, code: &str, redirect_uri: &str, code_verifier: &str) -> Result<GitHubAccess, CloudError> {
         self.exchange(code, redirect_uri, code_verifier).await
+    }
+
+    async fn renew(&self, refresh_token: &str) -> Result<GitHubAccess, CloudError> {
+        let what = [("grant_type", "refresh_token"), ("refresh_token", refresh_token)];
+        let reply = self.ask(&what).await?;
+        let Some(token) = reply.access_token else {
+            let error = reply.error.unwrap_or_default();
+            tracing::info!(error, "GitHub refused a new token");
+            // Any other answer is trouble of the server's own: the app must
+            // not throw away what it has for that.
+            return Err(if error == "bad_refresh_token" { CloudError::GitHubOver } else { CloudError::GitHub(error) });
+        };
+        // The old token went with that. So a hiccup here must not lose the
+        // new one: GitHub is asked again before giving up.
+        let mut owner = self.owner(&token).await;
+        for wait in [300, 1000] {
+            if owner.is_ok() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+            owner = self.owner(&token).await;
+        }
+        match owner {
+            Ok(user) => Ok(GitHubAccess {
+                user,
+                token,
+                scope: reply.scope.unwrap_or_default(),
+                expires_in: reply.expires_in,
+                refresh_token: reply.refresh_token,
+            }),
+            Err(err) => {
+                GitHub::revoke(self, &token).await;
+                Err(err)
+            }
+        }
     }
 
     async fn revoke(&self, token: &str) {

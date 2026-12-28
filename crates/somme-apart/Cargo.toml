@@ -1,0 +1,19 @@
+[package]
+name = "somme-apart"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Starts a program that lives on when Somme ends, and the few system calls that needs"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# These system calls have no safe form, so `unsafe` is not forbidden here as
+# it is in the other crates. It is denied everywhere but in `calls`, which
+# allows it for itself.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

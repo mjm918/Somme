@@ -10,15 +10,15 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'github.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `ask`, `check`, `client`, `detail`, `event`, `item`, `labels`, `off`, `told`, `users`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Access`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `ask`, `check`, `client`, `detail`, `event`, `given`, `item`, `labels`, `told`, `users`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Kept`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `refused`, `token`
 
 /// Points the app at a stand-in for GitHub on this computer. Tests only.
 Future<void> githubUseFake({required String base}) => RustLib.instance.api.crateApiGithubGithubUseFake(base: base);
 
 /// Whether GitHub gave Somme access to the user's repositories. The first
-/// ask reads the keychain.
+/// ask reads the keychain. A keychain that won't answer is an error.
 Future<bool> githubReady() => RustLib.instance.api.crateApiGithubGithubReady();
 
 /// Asks GitHub, in the browser, to let Somme see the user's repositories.

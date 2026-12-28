@@ -60,6 +60,20 @@ pub struct GitHubToken {
     pub token: String,
     /// The scopes the user granted, comma separated.
     pub scope: String,
+    /// Seconds until the token stops working. None when it never does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_in: Option<i64>,
+    /// Trades for a new token, once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
+}
+
+/// What the app sends for a new GitHub token when its own gets old. No
+/// `Debug`, like the token.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubRenewal {
+    pub refresh_token: String,
 }
 
 /// What the app gets back from GitHub after the user signs in in the browser.
@@ -79,6 +93,9 @@ pub enum CloudError {
     BadCredentials,
     #[error("session expired, sign in again")]
     Unauthorized,
+    /// GitHub gives no new token for this one any more.
+    #[error("GitHub wants you to connect again")]
+    GitHubOver,
     #[error("storage error: {0}")]
     Storage(String),
     #[error("database provisioning failed: {0}")]

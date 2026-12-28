@@ -5,6 +5,7 @@
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
+use async_trait::async_trait;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::{Method, StatusCode, header};
 use serde::Deserialize;
@@ -338,10 +339,25 @@ impl ReviewEvent {
     }
 }
 
+/// Where the client gets its token. GitHub's tokens may work for some hours
+/// only, so each request asks for the one of now.
+#[async_trait]
+pub trait Tokens: Send + Sync {
+    /// The token to use.
+    async fn token(&self) -> Result<Zeroizing<String>, ApiError>;
+    /// GitHub refused `used`: another one to try.
+    async fn refused(&self, used: &str) -> Result<Zeroizing<String>, ApiError>;
+}
+
+/// GitHub answers 401 for a good token too when it has trouble of its own, so
+/// a refused one is tried again after this.
+const AGAIN: Duration = Duration::from_millis(700);
+
 #[derive(Clone)]
 pub struct GitHub {
     http: reqwest::Client,
-    token: Arc<Zeroizing<String>>,
+    /// None sees what is public.
+    tokens: Option<Arc<dyn Tokens>>,
     /// Where the API is: GitHub, or in a test a fake on this computer.
     base: Arc<str>,
 }
@@ -355,13 +371,13 @@ fn reach_failed(err: impl std::fmt::Display) -> ApiError {
 }
 
 impl GitHub {
-    pub fn new(token: Zeroizing<String>) -> Result<Self, ApiError> {
-        Self::at(API, token)
+    pub fn new(tokens: Arc<dyn Tokens>) -> Result<Self, ApiError> {
+        Self::at(API, Some(tokens))
     }
 
     /// A client with no token, which sees what is public.
     pub fn anonymous() -> Result<Self, ApiError> {
-        Self::at(API, Zeroizing::new(String::new()))
+        Self::at(API, None)
     }
 
     /// A client for a stand-in for GitHub's API on this computer, for tests.
@@ -370,10 +386,10 @@ impl GitHub {
         if !base.starts_with("http://127.0.0.1:") {
             return Err(failed("a test GitHub must be on this computer"));
         }
-        Self::at(base, Zeroizing::new(String::new()))
+        Self::at(base, None)
     }
 
-    fn at(base: &str, token: Zeroizing<String>) -> Result<Self, ApiError> {
+    fn at(base: &str, tokens: Option<Arc<dyn Tokens>>) -> Result<Self, ApiError> {
         let http = reqwest::Client::builder()
             .user_agent(concat!("somme/", env!("CARGO_PKG_VERSION")))
             .timeout(TIMEOUT)
@@ -381,7 +397,7 @@ impl GitHub {
             .map_err(failed)?;
         Ok(Self {
             http,
-            token: Arc::new(token),
+            tokens,
             base: base.into(),
         })
     }
@@ -392,18 +408,38 @@ impl GitHub {
 
     /// A request for `accept`. Only one Accept header goes out, or GitHub may pick JSON.
     fn request_as(&self, method: Method, path: &str, accept: &str) -> reqwest::RequestBuilder {
-        let request = self
-            .http
+        self.http
             .request(method, format!("{}{path}", self.base))
             .header(header::ACCEPT, accept)
-            .header("X-GitHub-Api-Version", "2022-11-28");
+            .header("X-GitHub-Api-Version", "2022-11-28")
+    }
+
+    /// Sends the request with the token of now. One that GitHub refuses did
+    /// nothing there, so it is safe to send again: first with the same token,
+    /// then with a new one.
+    async fn deliver(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response, ApiError> {
         // Without a token GitHub still shows what is public.
-        if self.token.is_empty() { request } else { request.bearer_auth(self.token.as_str()) }
+        let Some(tokens) = &self.tokens else { return request.send().await.map_err(reach_failed) };
+        let mut token = tokens.token().await?;
+        for turn in 0..2 {
+            let Some(same) = request.try_clone() else { break };
+            let response = same.bearer_auth(token.as_str()).send().await.map_err(reach_failed)?;
+            if response.status() != StatusCode::UNAUTHORIZED {
+                return Ok(response);
+            }
+            if turn == 0 {
+                tokio::time::sleep(AGAIN).await;
+                token = tokens.token().await?;
+            } else {
+                token = tokens.refused(&token).await?;
+            }
+        }
+        request.bearer_auth(token.as_str()).send().await.map_err(reach_failed)
     }
 
     /// Sends the request and turns GitHub's errors into plain words.
     async fn send(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response, ApiError> {
-        let response = request.send().await.map_err(reach_failed)?;
+        let response = self.deliver(request).await?;
         Self::check(response).await
     }
 
@@ -525,7 +561,7 @@ impl GitHub {
             return Ok(None);
         }
         let request = self.request_as(Method::GET, &format!("/repos/{login}/{login}/readme"), "application/vnd.github.raw");
-        let response = request.send().await.map_err(reach_failed)?;
+        let response = self.deliver(request).await?;
         if response.status() == StatusCode::NOT_FOUND {
             return Ok(None);
         }
@@ -981,6 +1017,83 @@ fn branch_path(branch: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Tokens `t0`, `t1` and so on: each refusal gives the next, up to `last`.
+    struct Numbered {
+        now: parking_lot::Mutex<usize>,
+        last: usize,
+    }
+
+    #[async_trait]
+    impl Tokens for Numbered {
+        async fn token(&self) -> Result<Zeroizing<String>, ApiError> {
+            Ok(Zeroizing::new(format!("t{}", self.now.lock())))
+        }
+
+        async fn refused(&self, used: &str) -> Result<Zeroizing<String>, ApiError> {
+            let mut now = self.now.lock();
+            assert_eq!(used, format!("t{now}"));
+            if *now == self.last {
+                return Err(ApiError::Unauthorized);
+            }
+            *now += 1;
+            Ok(Zeroizing::new(format!("t{now}")))
+        }
+    }
+
+    /// A GitHub that answers each request with the next status, and the
+    /// tokens it was sent.
+    async fn answers(statuses: &'static [u16]) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let sent = tokio::spawn(async move {
+            let mut tokens = Vec::new();
+            for status in statuses {
+                let (mut link, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"{\"a\":1}") {
+                    assert_ne!(link.read_buf(&mut request).await.unwrap(), 0, "the body comes along each time");
+                }
+                let text = String::from_utf8(request).unwrap();
+                let token = text.lines().find_map(|line| line.strip_prefix("authorization: Bearer ")).unwrap();
+                tokens.push(token.to_owned());
+                let answer = format!("HTTP/1.1 {status} X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}");
+                link.write_all(answer.as_bytes()).await.unwrap();
+            }
+            tokens
+        });
+        (base, sent)
+    }
+
+    async fn write_with(statuses: &'static [u16], last: usize) -> (Result<Value, ApiError>, Vec<String>) {
+        let (base, sent) = answers(statuses).await;
+        let github = GitHub::at(&base, Some(Arc::new(Numbered { now: parking_lot::Mutex::new(0), last }))).unwrap();
+        let result = github.write(Method::POST, "/x", json!({ "a": 1 })).await;
+        (result, sent.await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_refused_token_is_tried_again_then_renewed() {
+        let (result, sent) = write_with(&[200], 0).await;
+        assert!(result.is_ok());
+        assert_eq!(sent, ["t0"]);
+        // A hiccup of GitHub's: the same token does the second time.
+        let (result, sent) = write_with(&[401, 200], 0).await;
+        assert!(result.is_ok());
+        assert_eq!(sent, ["t0", "t0"]);
+        let (result, sent) = write_with(&[401, 401, 200], 1).await;
+        assert!(result.is_ok());
+        assert_eq!(sent, ["t0", "t0", "t1"]);
+        // Refused for good.
+        let (result, sent) = write_with(&[401, 401], 0).await;
+        assert!(matches!(result, Err(ApiError::Unauthorized)));
+        assert_eq!(sent, ["t0", "t0"]);
+        // Another trouble has nothing to do with the token.
+        let (result, sent) = write_with(&[500], 1).await;
+        assert!(matches!(result, Err(ApiError::Failed(_))));
+        assert_eq!(sent, ["t0"]);
+    }
 
     #[test]
     fn a_moved_repository_says_where_it_is_now() {

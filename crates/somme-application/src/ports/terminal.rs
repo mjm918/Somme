@@ -2,6 +2,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 
@@ -16,6 +17,26 @@ pub struct TermSize {
 pub trait OutputSink: Send + Sync {
     fn data(&self, bytes: &[u8]);
     fn closed(&self, reason: Option<String>);
+    /// What happened in a kept shell before Somme came back to it, in order.
+    /// Only [`PtyGateway::resume`] sends it.
+    fn replay(&self, _piece: Replay) {}
+}
+
+/// The past of a shell that went on without Somme.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Replay {
+    /// Comes first. `marks` is the secret its hooks were started with, and
+    /// `memo` what Somme last gave to [`Terminal::keep_memo`].
+    Begin { marks: Option<String>, hooks: bool, memo: Option<String> },
+    /// The screen Somme wrote down with [`Terminal::keep_screen`], this long ago.
+    Screen { age: Duration, size: TermSize, bytes: Vec<u8> },
+    /// Output printed this long ago.
+    Output { age: Duration, bytes: Vec<u8> },
+    /// From here on the shell had this size.
+    Size(TermSize),
+    /// That was all: `at` bytes in the shell's whole life. With a `gap`, there
+    /// was too much output, and the oldest of it is not there.
+    Live { gap: bool, at: u64 },
 }
 
 #[async_trait]
@@ -33,6 +54,24 @@ pub trait Terminal: Send + Sync {
     fn has_hooks(&self) -> bool {
         false
     }
+
+    /// The shell's process on this computer.
+    fn shell_pid(&self) -> Option<u32> {
+        None
+    }
+
+    /// The name of a shell that goes on when Somme ends, for
+    /// [`PtyGateway::resume`]. None for one that ends with it.
+    fn kept(&self) -> Option<&str> {
+        None
+    }
+
+    /// Hands over a kept shell's screen, written down as output, as it was
+    /// after `at` bytes. What was printed before need not be kept then.
+    fn keep_screen(&self, _at: u64, _size: TermSize, _screen: &[u8]) {}
+
+    /// Something of Somme's own to keep with the shell. It stays in memory.
+    fn keep_memo(&self, _memo: &str) {}
 
     /// Files on the server an SSH shell runs on, over the same connection.
     /// None for local shells, or when the server offers no file access.
@@ -100,4 +139,17 @@ pub trait PtyGateway: Send + Sync {
         let options = ShellOptions { admin: true, ..options };
         Box::pin(std::future::ready(self.spawn(size, options, sink)))
     }
+
+    /// Shells that go on from an earlier run of Somme, with none showing them.
+    fn waiting(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Goes on with one of them: `sink` gets its past first.
+    fn resume(&self, _kept: &str, _sink: Arc<dyn OutputSink>) -> Result<Arc<dyn Terminal>, GatewayError> {
+        Err(GatewayError::Session("Terminals are not kept on this system.".into()))
+    }
+
+    /// Ends every kept shell, shown or not.
+    fn end_all(&self) {}
 }

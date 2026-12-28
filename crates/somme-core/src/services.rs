@@ -6,6 +6,7 @@ use anyhow::Context as _;
 use async_trait::async_trait;
 use futures::channel::{mpsc, oneshot};
 use somme_application::ports::{
+    PtyGateway,
     CloudAccounts, CloudSession, ConnectContext, CryptoError, EventPublisher, GatewayError, KeyStore, MasterKey,
     PromptAnswer, PromptKind, Prompter, SecretStore, SessionStore, SshGateway, SyncState,
 };
@@ -20,6 +21,8 @@ use somme_infrastructure::crypto::XChaChaVaultCrypto;
 use somme_infrastructure::db::{DataPaths, SqlRepository, TursoSync};
 use somme_infrastructure::keystore::{KeyringSecret, KeyringStore};
 use somme_infrastructure::keytool::RusshKeyTool;
+#[cfg(unix)]
+use somme_infrastructure::keeper;
 use somme_infrastructure::pty::NativePtyGateway;
 use somme_infrastructure::ssh::RusshGateway;
 use somme_infrastructure::ssh_config::OpenSshConfigSource;
@@ -108,8 +111,8 @@ impl KeyStore for MemoryKeyStore {
 struct MemorySecret(parking_lot::Mutex<Option<String>>);
 
 impl SecretStore for MemorySecret {
-    fn load(&self) -> Option<zeroize::Zeroizing<String>> {
-        self.0.lock().clone().map(zeroize::Zeroizing::new)
+    fn load(&self) -> Result<Option<zeroize::Zeroizing<String>>, GatewayError> {
+        Ok(self.0.lock().clone().map(zeroize::Zeroizing::new))
     }
 
     fn save(&self, secret: &str) -> Result<(), GatewayError> {
@@ -140,6 +143,41 @@ impl SessionStore for MemorySessionStore {
         *self.0.lock() = None;
         Ok(())
     }
+}
+
+/// Shells on this computer. They belong to a program of their own, so they go
+/// on when Somme is updated or force quit. A test run by a test tool leaves
+/// nothing running behind it, so its shells are its own.
+fn local_shells(data_dir: &std::path::Path) -> Arc<dyn PtyGateway> {
+    #[cfg(unix)]
+    if (test_data_dir().is_none() || std::env::var_os("SOMME_DATA_DIR").is_some())
+        && let Ok(program) = std::env::current_exe()
+    {
+        let dir = data_dir.to_owned();
+        let how = keeper::How::Program { program, test_dir: test_data_dir() };
+        let place = keeper::Place::new(data_dir, env!("CARGO_PKG_VERSION"));
+        return Arc::new(keeper::KeptPtyGateway::new(place, how, move || crate::settings::Settings::load(&dir).resume_terminals));
+    }
+    let _ = data_dir;
+    Arc::new(NativePtyGateway)
+}
+
+/// `Somme --keep-shells <version>`: holds this computer's shells while no
+/// Somme is open. Gives the exit code.
+pub const KEEP_ARG: &str = "--keep-shells";
+
+pub fn run_keeper(args: &[String]) -> i32 {
+    #[cfg(unix)]
+    if let (Ok(dir), [name]) = (data_dir(), args) {
+        return keeper::run(&dir, name);
+    }
+    let _ = args;
+    2
+}
+
+/// Ends every shell that goes on without Somme: it is being taken off.
+pub fn end_kept_shells(data_dir: &std::path::Path) {
+    local_shells(data_dir).end_all();
 }
 
 /// The folder a test keeps its data in, once a test gave one.
@@ -284,7 +322,7 @@ impl Services {
             planner.clone(),
             snippets.clone(),
             ssh.clone(),
-            Arc::new(NativePtyGateway),
+            local_shells(&data_dir),
             ctx.clone(),
         ));
         let preferences = Arc::new(PreferenceService::new(repo.clone()));

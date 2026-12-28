@@ -30,6 +30,10 @@ pub struct GitHubAccess {
     pub token: Zeroizing<String>,
     /// The scopes the user granted, comma separated.
     pub scope: String,
+    /// Seconds until the token stops working. None when it never does.
+    pub expires_in: Option<i64>,
+    /// Trades for a new token, once.
+    pub refresh: Option<Zeroizing<String>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -38,6 +42,9 @@ pub enum CloudError {
     Rejected(String),
     #[error("session expired, sign in again")]
     SessionExpired,
+    /// GitHub gives no new token for the old one.
+    #[error("GitHub no longer accepts Somme's access. Connect again.")]
+    GitHubOver,
     #[error("cannot reach Somme Cloud: {0}")]
     Unreachable(String),
 }
@@ -59,6 +66,8 @@ pub trait CloudAccounts: Send + Sync {
     /// Opens GitHub in the browser to let Somme read and act on the user's
     /// repositories, and waits for the token.
     async fn github_access(&self, session: &CloudSession) -> Result<GitHubAccess, CloudError>;
+    /// Trades `refresh` for a new token, once the old one is old.
+    async fn renew_github_access(&self, session: &CloudSession, refresh: &str) -> Result<GitHubAccess, CloudError>;
     /// The github.com page where the user picks which organizations Somme
     /// may see, after the first grant.
     async fn github_access_page(&self) -> Result<String, CloudError>;
@@ -66,7 +75,9 @@ pub trait CloudAccounts: Send + Sync {
 
 /// Keeps one secret, like the GitHub token, in the system keychain.
 pub trait SecretStore: Send + Sync {
-    fn load(&self) -> Option<Zeroizing<String>>;
+    /// None when there is none. A keychain that is locked or says no is an
+    /// error, which is not the same.
+    fn load(&self) -> Result<Option<Zeroizing<String>>, GatewayError>;
     fn save(&self, secret: &str) -> Result<(), GatewayError>;
     fn clear(&self) -> Result<(), GatewayError>;
 }
