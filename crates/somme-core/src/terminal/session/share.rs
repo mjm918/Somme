@@ -238,10 +238,12 @@ impl Session {
 
 impl State {
     /// What another computer sees of this terminal before joining it. None
-    /// when it can't: a recording, one that ended, or one that is itself
-    /// joined from elsewhere.
+    /// when it can't: a recording, one that ended, one that is itself joined
+    /// from elsewhere, or one with administrator rights. Those were given to
+    /// who sits here, by password, and a yes to another computer says nothing
+    /// of them.
     pub fn open_tab(&self) -> Option<OpenTab> {
-        if self.status != Status::Connected || self.is_replay() || self.is_joined() {
+        if self.status != Status::Connected || self.admin || self.is_replay() || self.is_joined() {
             return None;
         }
         let blocks = self.blocks.as_ref().filter(|blocks| blocks.ready);
