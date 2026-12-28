@@ -30,6 +30,17 @@ pub fn peer(link: &UnixStream) -> Option<u32> {
     (done == 0).then_some(who.uid)
 }
 
+/// What macOS calls the program at the other end of a link. Unlike a process
+/// number, no later program gets the same one.
+#[cfg(target_os = "macos")]
+pub(crate) fn peer_token(link: &UnixStream) -> Option<[u8; 32]> {
+    let mut token = [0u8; 32];
+    let mut size = token.len() as libc::socklen_t;
+    // SAFETY: the place is as big as it says, and lives until the call is over.
+    let done = unsafe { libc::getsockopt(link.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERTOKEN, token.as_mut_ptr().cast(), &mut size) };
+    (done == 0 && size as usize == token.len()).then_some(token)
+}
+
 /// Takes a lock that goes with this program. None when another has it.
 pub fn hold(path: &Path) -> io::Result<Option<File>> {
     let file = File::options().create(true).truncate(false).write(true).open(path)?;

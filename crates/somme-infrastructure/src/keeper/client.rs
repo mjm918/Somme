@@ -35,6 +35,15 @@ fn session_error(err: impl std::fmt::Display) -> GatewayError {
     GatewayError::Session(err.to_string())
 }
 
+/// A link to the keeper of a place, if it is one.
+fn connect(place: &Place) -> io::Result<UnixStream> {
+    let link = UnixStream::connect(place.socket())?;
+    if !somme_apart::is_ours(&link) {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "another program poses as the keeper"));
+    }
+    Ok(link)
+}
+
 impl KeptPtyGateway {
     pub fn new(place: Place, how: How, wanted: impl Fn() -> bool + Send + Sync + 'static) -> Self {
         Self { place, how, wanted: Box::new(wanted), starting: Mutex::new(()), failed: AtomicBool::new(false) }
@@ -42,11 +51,11 @@ impl KeptPtyGateway {
 
     /// A link to the keeper of this version, started when there is none.
     fn link(&self) -> io::Result<UnixStream> {
-        if let Ok(link) = UnixStream::connect(self.place.socket()) {
+        if let Ok(link) = connect(&self.place) {
             return Ok(link);
         }
         let _one = self.starting.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Ok(link) = UnixStream::connect(self.place.socket()) {
+        if let Ok(link) = connect(&self.place) {
             return Ok(link);
         }
         std::fs::create_dir_all(self.place.dir())?;
@@ -60,7 +69,7 @@ impl KeptPtyGateway {
         }
         let began = Instant::now();
         loop {
-            match UnixStream::connect(self.place.socket()) {
+            match connect(&self.place) {
                 Ok(link) => return Ok(link),
                 Err(err) if began.elapsed() > START => return Err(err),
                 Err(_) => std::thread::sleep(Duration::from_millis(5)),
@@ -70,7 +79,7 @@ impl KeptPtyGateway {
 
     /// Asks for one thing, on a link of its own.
     fn ask(place: &Place, kind: Kind, what: &impl Serialize) -> io::Result<Vec<Here>> {
-        let mut link = UnixStream::connect(place.socket())?;
+        let mut link = connect(place)?;
         link.set_read_timeout(Some(START))?;
         wire::write_json(&mut link, kind, what)?;
         match wire::read(&mut link)? {
@@ -120,7 +129,7 @@ impl KeptPtyGateway {
             if !here.iter().any(|shell| shell.id == id) {
                 continue;
             }
-            let link = UnixStream::connect(place.socket()).map_err(session_error)?;
+            let link = connect(&place).map_err(session_error)?;
             let terminal = Self::stay(&place, link, Kind::Attach, &which, sink).map_err(session_error)?;
             return Ok(terminal);
         }

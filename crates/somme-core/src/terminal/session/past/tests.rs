@@ -169,3 +169,36 @@ fn a_shell_can_not_draw_for_somme() {
     print(&session, &Mark::Fresh.encode("host"));
     assert_eq!(shown(&session), was);
 }
+
+#[test]
+fn with_output_missing_a_program_is_made_to_draw_anew() {
+    let place = place();
+    let sizes = |sent: &mut io_mpsc::UnboundedReceiver<Io>| {
+        let mut all: Vec<_> = std::iter::from_fn(|| sent.try_recv().ok())
+            .filter_map(|io| if let Io::Resize(size) = io { Some((size.cols, size.rows)) } else { None })
+            .collect();
+        all.dedup();
+        all
+    };
+    for (gap, expected) in [(true, vec![(60, 14), (60, 15)]), (false, vec![(60, 15)])] {
+        let (after, mut sent) = back(&place);
+        replay(&after, begin(None));
+        replay(&after, Replay::Size(TermSize { cols: 70, rows: 20 }));
+        // The window says its size while the past is still played back.
+        after.with(|state| state.resize(size(60, 15)));
+        assert_eq!(sizes(&mut sent), [], "nothing before it is up to date");
+        replay(&after, Replay::Live { gap, at: 9 });
+        assert_eq!(sizes(&mut sent), expected);
+    }
+}
+
+#[test]
+fn a_tab_no_one_looked_at_keeps_its_size() {
+    let place = place();
+    let (after, mut sent) = back(&place);
+    replay(&after, begin(None));
+    replay(&after, Replay::Size(TermSize { cols: 70, rows: 20 }));
+    replay(&after, LIVE);
+    let sizes: Vec<_> = std::iter::from_fn(|| sent.try_recv().ok()).filter_map(|io| if let Io::Resize(size) = io { Some(size) } else { None }).collect();
+    assert!(sizes.iter().all(|size| *size == TermSize { cols: 70, rows: 20 }), "{sizes:?}");
+}

@@ -189,6 +189,7 @@ impl SyncService {
         let session = self.sessions.load().ok_or(CloudError::SessionExpired)?;
         match self.cloud.renew_github_access(&session, refresh).await {
             Ok(access) => {
+                // `logout` waits its turn, so what is saved here goes with it.
                 if let Err(err) = self.github.save(&KeptGitHub::new(&access).write()) {
                     tracing::warn!(%err, "the new GitHub token lasts until Somme quits");
                 }
@@ -218,6 +219,11 @@ impl SyncService {
             return Err(CloudError::Rejected("GitHub did not give access to your repositories".into()).into());
         }
         let _turn = self.github_turn.lock().await;
+        // The user may have signed out, or in as someone else, while the
+        // browser was open. The token is not for that account.
+        if self.sessions.load().is_none_or(|now| *now.token != *session.token) {
+            return Err(CloudError::SessionExpired.into());
+        }
         Ok(self.github.save(&KeptGitHub::new(&access).write())?)
     }
 
@@ -246,6 +252,8 @@ impl SyncService {
             && let Err(err) = self.cloud.logout(&session).await {
                 tracing::warn!(%err, "remote sign out failed");
             }
+        // A token being traded now would be saved after this and stay.
+        let _turn = self.github_turn.lock().await;
         self.sessions.clear()?;
         self.github.clear()?;
         Ok(self.account())

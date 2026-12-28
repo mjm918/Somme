@@ -131,13 +131,12 @@ impl State {
                 if self.status == Status::Connecting {
                     self.status = Status::Connected;
                 }
-                if gap {
+                if gap && let Some(io) = &self.io {
                     // A program that fills the screen draws it whole when the
                     // size changes: what it drew before is not all here.
                     let mut other = self.view;
                     other.lines = other.lines.saturating_sub(1).max(1);
-                    self.set_size(other);
-                    self.ask_size_of(other);
+                    let _ = io.send(Io::Resize(other.term_size()));
                 }
                 self.set_size(self.view);
                 self.ask_size();
@@ -158,12 +157,6 @@ impl State {
             self.view = size;
         }
         self.set_size(size);
-    }
-
-    fn ask_size_of(&self, size: super::GridSize) {
-        if let Some(io) = &self.io {
-            let _ = io.send(Io::Resize(size.term_size()));
-        }
     }
 
     /// Has the screen written down in a moment, once enough was printed.

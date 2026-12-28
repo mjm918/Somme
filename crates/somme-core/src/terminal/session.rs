@@ -825,7 +825,7 @@ impl State {
                         // with the first prompt.
                         state.wait_for_hooks(services.sessions.has_hooks(id) && !state.admin && !resumed);
                         // The size may have changed while it was connecting.
-                        if !state.is_joined() {
+                        if !state.is_joined() && !state.past.replaying {
                             state.ask_size();
                         } else if state.blocks.as_ref().is_some_and(|blocks| blocks.ready) {
                             // The folder came before its files could be asked for.

@@ -7587,7 +7587,10 @@ dependencies = [
 name = "somme-apart"
 version = "0.8.0"
 dependencies = [
+ "core-foundation 0.10.1",
  "libc",
+ "security-framework",
+ "tempfile",
 ]
 
 [[package]]

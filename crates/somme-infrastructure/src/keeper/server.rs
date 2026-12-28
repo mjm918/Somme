@@ -130,16 +130,11 @@ pub fn run(place: &Place) -> io::Result<()> {
             }
         }
     });
-    let owner = somme_apart::user();
     for link in listener.incoming() {
         let Ok(link) = link else {
             std::thread::sleep(Duration::from_millis(50));
             continue;
         };
-        // The folder is only this user's already.
-        if somme_apart::peer(&link) != Some(owner) {
-            continue;
-        }
         let open = Open::new(&keeper);
         std::thread::spawn(move || {
             if let Err(err) = open.0.serve(link) {
@@ -170,6 +165,9 @@ fn wait<T>(work: impl Future<Output = T>) -> T {
 
 impl Keeper {
     fn serve(self: &Arc<Self>, mut link: UnixStream) -> io::Result<()> {
+        if !somme_apart::is_ours(&link) {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "another program asked for the shells"));
+        }
         link.set_write_timeout(Some(STUCK))?;
         let Some((kind, body)) = wire::read(&mut link)? else { return Ok(()) };
         match kind {

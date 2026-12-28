@@ -46,7 +46,7 @@ impl CloudAccounts for Cloud {
     }
 
     async fn logout(&self, _: &CloudSession) -> Result<(), CloudError> {
-        unimplemented!()
+        Ok(())
     }
 
     async fn credentials(&self, _: &CloudSession) -> Result<SyncCredentials, CloudError> {
@@ -58,6 +58,7 @@ impl CloudAccounts for Cloud {
     }
 
     async fn github_access(&self, _: &CloudSession) -> Result<GitHubAccess, CloudError> {
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
         Ok(access(0, self.lasts))
     }
 
@@ -81,11 +82,14 @@ impl CloudAccounts for Cloud {
     }
 }
 
-struct SignedIn;
+/// Who is signed in to Somme. No one after `clear`.
+#[derive(Default)]
+struct SignedIn(Mutex<bool>);
 
 impl SessionStore for SignedIn {
     fn load(&self) -> Option<CloudSession> {
-        Some(CloudSession { token: Zeroizing::new("session".into()), profile: CloudProfile::default() })
+        let gone = *self.0.lock().unwrap();
+        (!gone).then(|| CloudSession { token: Zeroizing::new("session".into()), profile: CloudProfile::default() })
     }
 
     fn save(&self, _: &CloudSession) -> Result<(), GatewayError> {
@@ -93,6 +97,7 @@ impl SessionStore for SignedIn {
     }
 
     fn clear(&self) -> Result<(), GatewayError> {
+        *self.0.lock().unwrap() = true;
         Ok(())
     }
 }
@@ -162,7 +167,7 @@ async fn setup(lasts: Option<i64>, answer: Answer) -> Setup {
     let gateway = TursoSync::open(DataPaths::new(dir.path()).unwrap(), Arc::new(StaticToken(String::new()))).await.unwrap();
     let repo = Arc::new(SqlRepository::new(gateway.store()));
     let vault = Arc::new(VaultService::new(repo.clone(), Arc::new(XChaChaVaultCrypto), Arc::new(NoKeys)));
-    let sync = SyncService::new(gateway, cloud.clone(), Arc::new(SignedIn), keychain.clone(), vault, Arc::new(NoEvents), repo);
+    let sync = SyncService::new(gateway, cloud.clone(), Arc::new(SignedIn::default()), keychain.clone(), vault, Arc::new(NoEvents), repo);
     Setup { sync, cloud, keychain, _dir: dir }
 }
 
@@ -239,4 +244,21 @@ async fn a_locked_keychain_is_not_signed_out() {
     assert!(at.sync.github_token().await.is_err());
     *at.keychain.locked.lock().unwrap() = false;
     assert_eq!(token(&at).await.as_deref(), Some("token-0"));
+}
+
+#[tokio::test]
+async fn signing_out_leaves_no_token_behind() {
+    // While one is being traded.
+    let at = setup(Some(-5), Answer::New).await;
+    at.sync.connect_github().await.unwrap();
+    let (_, out) = tokio::join!(at.sync.github_token(), at.sync.logout());
+    out.unwrap();
+    assert_eq!(at.cloud.renewed.load(Ordering::SeqCst), 1);
+    assert_eq!(*at.keychain.has.lock().unwrap(), None);
+    // While the browser is open to get the first one.
+    let at = setup(None, Answer::New).await;
+    let (connected, out) = tokio::join!(at.sync.connect_github(), at.sync.logout());
+    out.unwrap();
+    assert!(connected.is_err());
+    assert_eq!(*at.keychain.has.lock().unwrap(), None);
 }

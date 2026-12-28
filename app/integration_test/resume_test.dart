@@ -21,7 +21,8 @@ import 'support.dart';
 ///     flutter test integration_test/resume_test.dart -d macos   # they are back
 ///
 /// A test's app is not quit at its end, so the first run ends as a crash
-/// does. The second quits at its end, and leaves nothing running.
+/// does, or as an update does with SOMME_RESUME_UPDATE=1. The second quits
+/// at its end, and leaves nothing running.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   final dir = Platform.environment['SOMME_DATA_DIR'];
@@ -92,6 +93,11 @@ void main() {
     notes.writeAsStringSync('$shell\n${ticks(counter.pane)}\n');
     expect(File('$dir/open-tabs.json').readAsStringSync(), isNot(contains('nowhere')), reason: 'names of servers are in the vault only');
     await shot(tester, 'resume-1-before');
+    // As a restart for an update does, when asked. Else the app just ends.
+    if (Platform.environment['SOMME_RESUME_UPDATE'] == '1') {
+      core.work.back.save();
+      await api.shutdown(keepTerminals: true);
+    }
   });
 
   testWidgets('and are back in the next one', skip: !again, (tester) async {
