@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use flutter_rust_bridge::frb;
 use parking_lot::Mutex;
-use somme_core::editor::big::{self, BigText, Delete, Move};
-use somme_core::editor::text;
+use somme_core::editor::big::{self, BigText, Delete, Move, Query};
+use somme_core::editor::{change, text};
 
 use super::app::ApiError;
-use super::editor::{apply_tool, disk_of, refusal, run_jq, JqOutcome, TextTool};
+use super::editor::{disk_of, refusal, run_jq, JqOutcome, TextTool};
 
 /// The big files open in an editor, by the number the app knows each by.
 static OPEN: Mutex<Option<HashMap<u64, Arc<Mutex<BigText>>>>> = Mutex::new(None);
@@ -110,14 +110,36 @@ pub fn big_state(id: u64) -> Option<BigState> {
     change(id, |_| {})
 }
 
+/// What the find bar looks for.
+pub struct BigQuery {
+    pub text: String,
+    /// Capital and small letters are not the same.
+    pub match_case: bool,
+    /// `text` is a regular expression.
+    pub pattern: bool,
+}
+
+impl From<BigQuery> for Query {
+    fn from(query: BigQuery) -> Self {
+        Self { text: query.text, case: query.match_case, pattern: query.pattern }
+    }
+}
+
+/// Whether a query can be looked for. False for a pattern that is not valid.
+#[frb(sync)]
+pub fn big_query_ok(query: BigQuery) -> bool {
+    Query::from(query).finder().is_some()
+}
+
 /// The lines from `first` on, `count` of them at most. `skip` columns are
 /// off screen to the left and `take` fit across; `query` is what the find
 /// bar looks for.
 #[frb(sync)]
-pub fn big_rows(id: u64, first: u32, count: u32, skip: u32, take: u32, query: Option<String>) -> Vec<BigRow> {
+pub fn big_rows(id: u64, first: u32, count: u32, skip: u32, take: u32, query: Option<BigQuery>) -> Vec<BigRow> {
     let Some(kept) = kept(id) else { return Vec::new() };
+    let query = query.map(Query::from);
     let text = kept.lock();
-    text.rows(first as usize, count as usize, skip as usize, take as usize, query.as_deref())
+    text.rows(first as usize, count as usize, skip as usize, take as usize, query.as_ref())
         .into_iter()
         .map(|row| BigRow {
             line: small(row.line),
@@ -284,7 +306,7 @@ fn search_done(run: u64) {
 /// A `fresh` query starts from where the selection starts, so typing more
 /// of a word stays on the same match. True when one was found. None when
 /// stopped with [`big_search_stop`], which `run` names it for.
-pub async fn big_find(id: u64, run: u64, query: String, forward: bool, fresh: bool) -> Option<bool> {
+pub async fn big_find(id: u64, run: u64, query: BigQuery, forward: bool, fresh: bool) -> Option<bool> {
     let kept = kept(id)?;
     let (text, from, changes) = {
         let text = kept.lock();
@@ -294,7 +316,7 @@ pub async fn big_find(id: u64, run: u64, query: String, forward: bool, fresh: bo
     };
     let cancel = search(run);
     let stop = cancel.clone();
-    let len = query.len();
+    let query = Query::from(query);
     let found = tokio::task::spawn_blocking(move || big::find(&text, &query, from, forward, &stop)).await;
     search_done(run);
     if cancel.load(Ordering::Relaxed) {
@@ -306,19 +328,50 @@ pub async fn big_find(id: u64, run: u64, query: String, forward: bool, fresh: bo
     if text.changes() != changes {
         return None;
     }
-    if let Some(start) = found {
-        text.select(start, len);
-    }
-    Some(found.is_some())
+    let Some(found) = found else { return Some(false) };
+    text.select(found.start, found.len());
+    Some(true)
 }
 
 /// How many matches of `query` the whole text has. None when stopped.
-pub async fn big_count(id: u64, run: u64, query: String) -> Option<u32> {
+pub async fn big_count(id: u64, run: u64, query: BigQuery) -> Option<u32> {
+    let query = Query::from(query);
     let text = kept(id)?.lock().text().clone();
     let cancel = search(run);
     let count = tokio::task::spawn_blocking(move || big::count_matches(&text, &query, &cancel)).await;
     search_done(run);
     count.ok().flatten().map(small)
+}
+
+/// Puts `new` in place of the match that is selected. Nothing changes when
+/// what is selected is no match.
+#[frb(sync)]
+pub fn big_replace(id: u64, query: BigQuery, new: String) -> Option<BigState> {
+    change(id, |text| text.replace_match(&query.into(), &new))
+}
+
+/// Puts `new` in place of every match of `query`, as one change to undo,
+/// and says how many there were. None when stopped, or when the text
+/// changed while it ran.
+pub async fn big_replace_all(id: u64, run: u64, query: BigQuery, new: String) -> Option<u32> {
+    let kept = kept(id)?;
+    let (text, changes) = {
+        let text = kept.lock();
+        (text.text().clone(), text.changes())
+    };
+    let query = Query::from(query);
+    let cancel = search(run);
+    let made = tokio::task::spawn_blocking(move || big::replace_all(&text, &query, &new, &cancel)).await;
+    search_done(run);
+    let (made, count) = made.ok().flatten()?;
+    let mut text = kept.lock();
+    if text.changes() != changes {
+        return None;
+    }
+    if count > 0 {
+        text.put(made, None);
+    }
+    Some(small(count))
 }
 
 /// Tells a running search to stop.
@@ -334,9 +387,9 @@ pub async fn big_save(id: u64, disk: u64, path: String, sudo: bool, password: Op
     let kept = kept(id).ok_or_else(|| ApiError::new("gone", "The file is not open any more."))?;
     let disk = disk_of(disk)?;
     let can_sudo = disk.can_sudo() && !sudo;
-    let (rope, changes) = {
+    let (rope, version) = {
         let text = kept.lock();
-        (text.text().clone(), text.changes())
+        (text.text().clone(), text.version())
     };
     disk.run(move |disk| {
         let path = Path::new(&path);
@@ -344,7 +397,7 @@ pub async fn big_save(id: u64, disk: u64, path: String, sudo: bool, password: Op
     })
     .await
     .map_err(|err| refusal(err, can_sudo))?;
-    kept.lock().mark_saved(changes);
+    kept.lock().mark_saved(version);
     Ok(())
 }
 
@@ -358,14 +411,19 @@ pub async fn big_tool(id: u64, tool: TextTool) -> Result<(), ApiError> {
         let range = if selected.is_empty() { 0..text.len() } else { selected };
         (text.text().clone(), range, text.changes())
     };
-    let part = range.clone();
-    let input = tokio::task::spawn_blocking(move || rope.slice(part).to_string()).await.map_err(|_| ApiError::new("tool", "The tool stopped."))?;
-    let output = apply_tool(tool, input).await?;
+    let tool = tool.into();
+    // The new text is made beside the one on screen, which stays as quick
+    // as ever.
+    let made = tokio::task::spawn_blocking(move || change::with_tool(&rope, range, tool))
+        .await
+        .map_err(|_| ApiError::new("tool", "The tool stopped."))?
+        .map_err(|why| ApiError::new("tool", why))?;
+    let Some((made, select)) = made else { return Ok(()) };
     let mut text = kept.lock();
     if text.changes() != changes {
         return Err(ApiError::new("tool", "The text changed while the tool ran. Try again."));
     }
-    text.replace_range(range, &output);
+    text.put(made, select);
     Ok(())
 }
 

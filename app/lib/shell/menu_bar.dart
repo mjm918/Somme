@@ -72,7 +72,7 @@ class AppMenuBar extends StatelessWidget {
         case TermCommand.copy:
           file.code.copy();
         case TermCommand.paste:
-          file.code.paste();
+          pasteInto(file);
         case TermCommand.selectAll:
           file.code.selectAll();
         case TermCommand.find:

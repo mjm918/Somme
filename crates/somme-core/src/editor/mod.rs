@@ -4,6 +4,7 @@
 
 pub mod big;
 pub mod blame;
+pub mod change;
 pub mod complete;
 pub mod endings;
 pub mod jq;

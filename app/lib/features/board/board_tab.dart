@@ -62,7 +62,7 @@ class BoardTab extends WorkTab {
 
   /// Opens a board file.
   static Future<BoardTab> open(String path) async {
-    final doc = await ed.editorRead(disk: 0, path: path, sudo: false);
+    final doc = await ed.editorRead(disk: 0, path: path, kind: ed.TextKind.whole, sudo: false);
     final board = doc.text.trim().isEmpty ? Board() : Board.parse(doc.text);
     return BoardTab(board: board, path: path);
   }

@@ -2293,7 +2293,7 @@ void main() {
     expect(bigDoc.state.lines, 120001);
     String bigLine(int line) => bg.bigRows(id: bigDoc.id, first: line, count: 1, skip: 0, take: 200).single.text;
     await waitFor(tester, find.byType(BigEditor));
-    await waitFor(tester, find.text('Big file: plain text only'));
+    await waitFor(tester, find.text('JSON, big file'));
     await waitUntil(tester, () => big.focus.hasFocus, why: 'the big file to take the keyboard');
     await settle(tester, 300);
     await shot(tester, '20w-big-file');

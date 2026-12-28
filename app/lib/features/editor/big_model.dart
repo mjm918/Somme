@@ -142,13 +142,25 @@ class BigDoc extends ChangeNotifier {
   final query = TextEditingController();
   final queryFocus = FocusNode(debugLabel: 'big file bar');
 
+  /// Capital and small letters are not the same, and what is typed is a
+  /// regular expression.
+  bool matchCase = false, pattern = false;
+
+  /// What to put in place of a match, and whether the bar has a row for it.
+  final replacement = TextEditingController();
+  final replacementFocus = FocusNode(debugLabel: 'big file replace');
+  bool replacing = false;
+
   /// How many matches the whole text has, once counted.
   int? count;
 
   /// The last search found nothing.
   bool missed = false;
 
-  String? _searched;
+  /// What is typed is not a valid pattern.
+  bool invalid = false;
+
+  bg.BigQuery? _searched;
 
   /// What was last looked for, for the next time the find bar opens.
   String _lastFind = '';
@@ -156,13 +168,30 @@ class BigDoc extends ChangeNotifier {
   int _findRun = 0, _countRun = 0;
 
   /// What the find bar looks for. Null when it looks for nothing.
-  String? get finding {
+  bg.BigQuery? get finding {
     if (bar != BigBar.find) return null;
     final text = query.text;
-    return text.isEmpty || text.contains('\n') ? null : text;
+    return text.isEmpty || text.contains('\n') ? null : bg.BigQuery(text: text, matchCase: matchCase, pattern: pattern);
   }
 
-  void openBar(BigBar mode) {
+  void toggleCase() {
+    matchCase = !matchCase;
+    _queryChanged();
+  }
+
+  void togglePattern() {
+    pattern = !pattern;
+    _queryChanged();
+  }
+
+  void toggleReplacing() {
+    replacing = !replacing;
+    notifyListeners();
+  }
+
+  /// Opens the bar, with the row to replace what is found when `replace`.
+  void openBar(BigBar mode, {bool replace = false}) {
+    if (replace) replacing = true;
     if (bar != mode) {
       if (bar == BigBar.find) _lastFind = query.text;
       bar = mode;
@@ -174,7 +203,7 @@ class BigDoc extends ChangeNotifier {
       _queryChanged();
     }
     query.selection = TextSelection(baseOffset: 0, extentOffset: query.text.length);
-    queryFocus.requestFocus();
+    (replace ? replacementFocus : queryFocus).requestFocus();
     notifyListeners();
   }
 
@@ -186,6 +215,7 @@ class BigDoc extends ChangeNotifier {
     _searched = null;
     count = null;
     missed = false;
+    invalid = false;
     focus.requestFocus();
     notifyListeners();
   }
@@ -207,13 +237,14 @@ class BigDoc extends ChangeNotifier {
     _stopSearches();
     count = null;
     missed = false;
+    invalid = now != null && !bg.bigQueryOk(query: now);
     notifyListeners();
-    if (now == null) return;
+    if (now == null || invalid) return;
     _count(now);
     find(forward: true, fresh: true);
   }
 
-  Future<void> _count(String what) async {
+  Future<void> _count(bg.BigQuery what) async {
     if (_countRun != 0) bg.bigSearchStop(run: _countRun);
     final run = ++_runs;
     _countRun = run;
@@ -228,7 +259,7 @@ class BigDoc extends ChangeNotifier {
   /// Selects the next match, or the one before, wrapping around.
   Future<void> find({required bool forward, bool fresh = false}) async {
     final what = finding;
-    if (what == null) return;
+    if (what == null || invalid) return;
     if (_findRun != 0) bg.bigSearchStop(run: _findRun);
     final run = ++_runs;
     _findRun = run;
@@ -244,6 +275,28 @@ class BigDoc extends ChangeNotifier {
     }
   }
 
+  /// Puts what is typed in place of the match that is selected, and goes to
+  /// the next one.
+  void replaceMatch() {
+    final what = finding;
+    if (what == null || invalid) return;
+    _took(bg.bigReplace(id: id, query: what, new_: replacement.text));
+    find(forward: true, fresh: true);
+  }
+
+  /// Puts what is typed in place of every match, as one change to undo.
+  Future<void> replaceAll() async {
+    final what = finding;
+    if (what == null || invalid) return;
+    if (_findRun != 0) bg.bigSearchStop(run: _findRun);
+    final run = ++_runs;
+    _findRun = run;
+    final replaced = await bg.bigReplaceAll(id: id, run: run, query: what, new_: replacement.text);
+    if (_gone || _findRun != run) return;
+    _findRun = 0;
+    if (replaced != null) refresh(reveal: Reveal.cursor);
+  }
+
   /// Finds the next match, or opens the find bar.
   void findOrOpen({required bool forward}) {
     if (bar == BigBar.find) {
@@ -253,9 +306,8 @@ class BigDoc extends ChangeNotifier {
     }
   }
 
-  /// Enter in the bar: the next match, or the typed line.
-  void submitBar({bool back = false}) {
-    if (bar == BigBar.find) return unawaited(find(forward: !back));
+  /// Goes to the line typed in the bar.
+  void goToTyped() {
     final line = int.tryParse(query.text.trim());
     if (line == null) return;
     goToLine(line);
@@ -266,6 +318,7 @@ class BigDoc extends ChangeNotifier {
   String get barStatus {
     if (bar == BigBar.line) return 'of ${state.lines}';
     if (query.text.isEmpty) return '';
+    if (invalid) return 'Not valid';
     return switch (count) {
       0 => 'No matches',
       1 => '1 match',
@@ -281,6 +334,8 @@ class BigDoc extends ChangeNotifier {
     bg.bigClose(id: id);
     query.dispose();
     queryFocus.dispose();
+    replacement.dispose();
+    replacementFocus.dispose();
     vertical.dispose();
     horizontal.dispose();
     super.dispose();

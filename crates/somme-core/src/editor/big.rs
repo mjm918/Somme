@@ -7,6 +7,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use parking_lot::Mutex;
 use regex::bytes::{Regex, RegexBuilder};
 use ropey::{LineType, Rope};
 
@@ -18,13 +19,32 @@ pub const TAB: usize = 4;
 /// Longer lines are laid out only around the part on screen.
 pub const LONG_LINE: usize = 4096;
 
-/// One change that can be undone: `removed` was at `at`, and `inserted` took its place.
-struct Edit {
-    at: usize,
-    removed: String,
-    inserted: String,
-    /// Cursor and anchor before the change.
-    before: (usize, usize),
+/// One change that can be undone.
+enum Edit {
+    /// `removed` was at `at`, and `inserted` took its place.
+    Part {
+        at: usize,
+        removed: String,
+        inserted: String,
+        /// Cursor and anchor before the change.
+        before: (usize, usize),
+    },
+    /// The whole text changed at once. `other` is the text that does not
+    /// show: the old one, or the new one when it was undone. The two share
+    /// what is the same in them, so this takes little room.
+    Whole {
+        other: Rope,
+        before: (usize, usize),
+        after: (usize, usize),
+    },
+}
+
+/// A change in the list of what can be undone or redone.
+struct Step {
+    edit: Edit,
+    /// The version of the text on the other side of it: before the change
+    /// when it can be undone, after it when it can be redone.
+    other: u64,
 }
 
 /// Where the cursor can go with a key.
@@ -65,13 +85,16 @@ pub struct BigText {
     anchor: usize,
     /// The column that up and down keep to.
     goal: Option<usize>,
-    undo: Vec<Edit>,
-    redo: Vec<Edit>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
     /// The last edit was typing, so more typing joins it for undo.
     typing: bool,
     /// Goes up with each change to the text.
     changes: u64,
-    /// What `changes` was when the text was last saved.
+    /// What `changes` was when the text first was as it is now. Undo goes
+    /// back to the number the text had.
+    version: u64,
+    /// The version that was last saved.
     saved: u64,
 }
 
@@ -86,6 +109,7 @@ impl BigText {
             redo: Vec::new(),
             typing: false,
             changes: 0,
+            version: 0,
             saved: 0,
         }
     }
@@ -118,12 +142,17 @@ impl BigText {
 
     /// Changed since it was last saved.
     pub fn dirty(&self) -> bool {
-        self.changes != self.saved
+        self.version != self.saved
     }
 
-    /// The text as it was at `changes` is on the disk now.
-    pub fn mark_saved(&mut self, changes: u64) {
-        self.saved = changes;
+    /// Names the text as it is now, for [`BigText::mark_saved`].
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// The text as it was at `version` is on the disk now.
+    pub fn mark_saved(&mut self, version: u64) {
+        self.saved = version;
     }
 
     pub fn can_undo(&self) -> bool {
@@ -377,10 +406,10 @@ impl BigText {
         let joins = self.typing
             && removed.is_empty()
             && !new.contains('\n')
-            && self.undo.last().is_some_and(|last| last.removed.is_empty() && last.at + last.inserted.len() == range.start);
+            && matches!(self.undo.last(), Some(Step { edit: Edit::Part { at, removed, inserted, .. }, .. }) if removed.is_empty() && at + inserted.len() == range.start);
         match self.undo.last_mut() {
-            Some(last) if joins => last.inserted.push_str(new),
-            _ => self.undo.push(Edit {
+            Some(Step { edit: Edit::Part { inserted, .. }, .. }) if joins => inserted.push_str(new),
+            _ => self.remember(Edit::Part {
                 at: range.start,
                 removed,
                 inserted: new.to_owned(),
@@ -393,6 +422,7 @@ impl BigText {
         self.goal = None;
         self.typing = !new.is_empty() && !new.contains('\n');
         self.changes += 1;
+        self.version = self.changes;
     }
 
     /// Puts `new` where the cursor or the selection is. `typed` text joins
@@ -438,22 +468,44 @@ impl BigText {
     }
 
     pub fn undo(&mut self) {
-        let Some(edit) = self.undo.pop() else { return };
-        self.text.remove(edit.at..edit.at + edit.inserted.len());
-        self.text.insert(edit.at, &edit.removed);
-        (self.cursor, self.anchor) = edit.before;
-        self.redo.push(edit);
+        let Some(mut step) = self.undo.pop() else { return };
+        (self.cursor, self.anchor) = match &mut step.edit {
+            Edit::Part { at, removed, inserted, before } => {
+                self.text.remove(*at..*at + inserted.len());
+                self.text.insert(*at, removed);
+                *before
+            }
+            Edit::Whole { other, before, .. } => {
+                std::mem::swap(&mut self.text, other);
+                *before
+            }
+        };
+        std::mem::swap(&mut self.version, &mut step.other);
+        self.redo.push(step);
         self.after_history();
     }
 
     pub fn redo(&mut self) {
-        let Some(edit) = self.redo.pop() else { return };
-        self.text.remove(edit.at..edit.at + edit.removed.len());
-        self.text.insert(edit.at, &edit.inserted);
-        self.cursor = edit.at + edit.inserted.len();
-        self.anchor = self.cursor;
-        self.undo.push(edit);
+        let Some(mut step) = self.redo.pop() else { return };
+        (self.cursor, self.anchor) = match &mut step.edit {
+            Edit::Part { at, removed, inserted, .. } => {
+                self.text.remove(*at..*at + removed.len());
+                self.text.insert(*at, inserted);
+                (*at + inserted.len(), *at + inserted.len())
+            }
+            Edit::Whole { other, after, .. } => {
+                std::mem::swap(&mut self.text, other);
+                *after
+            }
+        };
+        std::mem::swap(&mut self.version, &mut step.other);
+        self.undo.push(step);
         self.after_history();
+    }
+
+    /// Notes a change that was just made, for undo.
+    fn remember(&mut self, edit: Edit) {
+        self.undo.push(Step { edit, other: self.version });
     }
 
     fn after_history(&mut self) {
@@ -462,19 +514,34 @@ impl BigText {
         self.changes += 1;
     }
 
-    /// Puts `new` in place of `range` as one change to undo, from a tool.
-    /// A selection stays selected; a whole file keeps the cursor near where it was.
-    pub fn replace_range(&mut self, range: Range<usize>, new: &str) {
-        let whole = range == (0..self.text.len());
-        let cursor = self.cursor;
-        self.typing = false;
-        self.replace(range.clone(), new);
-        self.typing = false;
-        if whole {
-            let at = floor_boundary(&self.text, cursor.min(self.text.len()));
-            (self.cursor, self.anchor) = (at, at);
-        } else {
-            (self.anchor, self.cursor) = (range.start, range.start + new.len());
+    /// Puts a whole new text in place of this one, as one change to undo.
+    /// The new text is made beforehand, so this takes no time however big
+    /// it is. `select` is what is selected after. With None the cursor
+    /// stays near where it was.
+    pub fn put(&mut self, new: Rope, select: Option<Range<usize>>) {
+        let before = (self.cursor, self.anchor);
+        let other = std::mem::replace(&mut self.text, new);
+        let select = select.unwrap_or(self.cursor..self.cursor);
+        self.anchor = floor_boundary(&self.text, select.start.min(self.text.len()));
+        self.cursor = floor_boundary(&self.text, select.end.min(self.text.len()));
+        self.remember(Edit::Whole { other, before, after: (self.cursor, self.anchor) });
+        self.redo.clear();
+        self.after_history();
+        self.version = self.changes;
+    }
+
+    /// The text differs from what is on the disk, whatever is undone.
+    pub fn never_saved(&mut self) {
+        self.saved = u64::MAX;
+    }
+
+    /// Puts `new` in place of the selection when that is a match of
+    /// `query`, as when it was just found.
+    pub fn replace_match(&mut self, query: &Query, new: &str) {
+        let selected = self.selected_text();
+        let whole = query.finder().and_then(|finder| finder.find(selected.as_bytes()).map(|hit| hit.range())) == Some(0..selected.len());
+        if whole && !selected.is_empty() {
+            self.insert(new, false);
         }
     }
 
@@ -528,17 +595,17 @@ impl BigText {
     /// The lines from `first` on, `count` of them at most, as they are laid
     /// out: `skip` columns are off screen to the left and `take` fit across.
     /// `query` is what the find bar looks for.
-    pub fn rows(&self, first: usize, count: usize, skip: usize, take: usize, query: Option<&str>) -> Vec<RowView> {
+    pub fn rows(&self, first: usize, count: usize, skip: usize, take: usize, query: Option<&Query>) -> Vec<RowView> {
         let lines = self.lines();
         let selection = self.selection();
-        let finder = query.filter(|query| !query.is_empty()).and_then(finder);
+        let finder = query.and_then(Query::finder);
         (first..lines.min(first.saturating_add(count)))
             .map(|line| {
                 let row = Row::new(&self.text, line, skip, take);
                 let units = |byte: usize| utf16_at(&row.display, row.to_display(byte - row.start));
                 let (from, to) = (selection.start.max(row.start), selection.end.min(row.end));
                 let line_end = line_end(&self.text, line);
-                let hits = finder.iter().flat_map(|finder| finder.find_iter(row.display.as_bytes()));
+                let hits = finder.iter().flat_map(|finder| finder.find_iter(row.display.as_bytes())).filter(|hit| !hit.is_empty());
                 RowView {
                     line,
                     skip: row.skip,
@@ -649,7 +716,7 @@ fn utf16_at(text: &str, at: usize) -> usize {
 }
 
 /// The byte of `text` that `units` UTF-16 units come before.
-fn byte_at(text: &str, units: usize) -> usize {
+pub(super) fn byte_at(text: &str, units: usize) -> usize {
     if text.is_ascii() {
         return units.min(text.len());
     }
@@ -733,22 +800,75 @@ impl Row {
 
 // ---- finding ----
 
-/// Finds `query` as it is typed: capitals in it make it tell them apart.
-fn finder(query: &str) -> Option<Regex> {
-    let ignore_case = !query.chars().any(char::is_uppercase);
-    RegexBuilder::new(&regex::escape(query)).case_insensitive(ignore_case).unicode(false).build().ok()
+/// What the find bar looks for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Query {
+    pub text: String,
+    /// Capital and small letters are not the same.
+    pub case: bool,
+    /// `text` is a regular expression.
+    pub pattern: bool,
 }
 
-/// Calls `found` with the start of each match in `range`, in order, until it
-/// returns false. Returns false when `cancel` stopped it.
-fn scan(text: &Rope, query: &str, range: Range<usize>, cancel: &AtomicBool, mut found: impl FnMut(usize) -> bool) -> bool {
-    let Some(finder) = finder(query).filter(|_| !query.is_empty() && !range.is_empty()) else {
+impl Query {
+    /// What finds it. None when there is nothing to look for, or when the
+    /// pattern is not valid.
+    pub fn finder(&self) -> Option<Regex> {
+        /// The last one made. Each frame asks for the same one.
+        static LAST: Mutex<Option<(Query, Option<Regex>)>> = Mutex::new(None);
+        if self.text.is_empty() {
+            return None;
+        }
+        let mut last = LAST.lock();
+        if let Some((_, finder)) = last.as_ref().filter(|(query, _)| query == self) {
+            return finder.clone();
+        }
+        let mut builder = if self.pattern { RegexBuilder::new(&self.text) } else { RegexBuilder::new(&regex::escape(&self.text)) };
+        // Plain English letters are found a good deal faster this way.
+        let unicode = self.pattern || !self.text.is_ascii();
+        let finder = builder.case_insensitive(!self.case).multi_line(true).unicode(unicode).build().ok();
+        *last = Some((self.clone(), finder.clone()));
+        finder
+    }
+}
+
+/// Calls `found` with each match in `range`, in order, until it returns
+/// false. Returns false when `cancel` stopped it.
+fn scan(text: &Rope, query: &Query, range: Range<usize>, cancel: &AtomicBool, mut found: impl FnMut(Range<usize>) -> bool) -> bool {
+    let Some(finder) = query.finder().filter(|_| !range.is_empty()) else {
         return true;
     };
+    if query.pattern {
+        // It may match across lines, or look at what is around a match.
+        let all = text.to_string();
+        let mut at = range.start;
+        while let Some(hit) = finder.find_at(all.as_bytes(), at).filter(|hit| hit.end() <= range.end) {
+            if cancel.load(Ordering::Relaxed) {
+                return false;
+            }
+            if hit.is_empty() {
+                // One like `x*` matches nothing at all in most places.
+                at = ceil_boundary(text, hit.end() + 1);
+                if at >= range.end {
+                    break;
+                }
+            } else {
+                at = hit.end();
+                if !found(hit.range()) {
+                    break;
+                }
+            }
+        }
+        return !cancel.load(Ordering::Relaxed);
+    }
     let (chunks, mut chunk_start) = text.chunks_at(range.start);
-    // The end of the last chunk is kept, for matches that cross into the next.
+    // The end of the last chunk is kept, for matches that cross into the
+    // next. A letter may take more room in another case.
+    let overlap = if query.text.is_ascii() { query.text.len() - 1 } else { query.text.len() * 3 };
     let mut window: Vec<u8> = Vec::new();
     let mut window_start = range.start;
+    // Where the last match ended: no match may take a part of another.
+    let mut after = range.start;
     for chunk in chunks {
         if cancel.load(Ordering::Relaxed) {
             return false;
@@ -757,12 +877,13 @@ fn scan(text: &Rope, query: &str, range: Range<usize>, cancel: &AtomicBool, mut 
         let from = range.start.max(chunk_start) - chunk_start;
         let to = range.end.min(chunk_end).saturating_sub(chunk_start);
         if from < to {
-            let drop = window.len().saturating_sub(query.len() - 1);
+            let drop = window.len().saturating_sub(overlap).max(after.saturating_sub(window_start).min(window.len()));
             window.drain(..drop);
             window_start += drop;
             window.extend_from_slice(&chunk.as_bytes()[from..to]);
             for hit in finder.find_iter(&window) {
-                if !found(window_start + hit.start()) {
+                after = window_start + hit.end();
+                if !found(window_start + hit.start()..after) {
                     return true;
                 }
             }
@@ -776,7 +897,7 @@ fn scan(text: &Rope, query: &str, range: Range<usize>, cancel: &AtomicBool, mut 
 }
 
 /// How many matches the text has. None when cancelled.
-pub fn count_matches(text: &Rope, query: &str, cancel: &AtomicBool) -> Option<usize> {
+pub fn count_matches(text: &Rope, query: &Query, cancel: &AtomicBool) -> Option<usize> {
     let mut count = 0;
     scan(text, query, 0..text.len(), cancel, |_| {
         count += 1;
@@ -786,35 +907,52 @@ pub fn count_matches(text: &Rope, query: &str, cancel: &AtomicBool) -> Option<us
 }
 
 /// The first match at or after `from`, or the last one before it, wrapping around.
-pub fn find(text: &Rope, query: &str, from: usize, forward: bool, cancel: &AtomicBool) -> Option<usize> {
+pub fn find(text: &Rope, query: &Query, from: usize, forward: bool, cancel: &AtomicBool) -> Option<Range<usize>> {
     let len = text.len();
     let from = from.min(len);
-    let first = |range: Range<usize>| {
+    let search = |range: Range<usize>| {
         let mut hit = None;
         scan(text, query, range, cancel, |at| {
             hit = Some(at);
-            false
+            // The last one is wanted going back, so it goes on.
+            !forward
         });
         hit
     };
-    let last = |range: Range<usize>| {
-        let mut hit = None;
-        scan(text, query, range, cancel, |at| {
-            hit = Some(at);
-            true
-        });
-        hit
-    };
-    if forward {
-        first(from..len).or_else(|| first(0..(from + query.len()).min(len)))
-    } else {
-        last(0..from).or_else(|| last(from..len))
-    }
+    if forward { search(from..len).or_else(|| search(0..len)) } else { search(0..from).or_else(|| search(from..len)) }
+}
+
+/// The text with `new` in place of every match, and how many there were.
+/// None when cancelled.
+pub fn replace_all(text: &Rope, query: &Query, new: &str, cancel: &AtomicBool) -> Option<(Rope, usize)> {
+    let (mut out, mut from, mut count) = (String::with_capacity(text.len()), 0, 0);
+    let keep = |out: &mut String, range: Range<usize>| text.slice(range).chunks().for_each(|chunk| out.push_str(chunk));
+    let done = scan(text, query, 0..text.len(), cancel, |hit| {
+        keep(&mut out, from..hit.start);
+        out.push_str(new);
+        from = hit.end;
+        count += 1;
+        true
+    });
+    keep(&mut out, from..text.len());
+    done.then(|| (Rope::from(out), count))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plain(text: &str) -> Query {
+        Query { text: text.into(), ..Query::default() }
+    }
+
+    fn exact(text: &str) -> Query {
+        Query { case: true, ..plain(text) }
+    }
+
+    fn pattern(text: &str) -> Query {
+        Query { pattern: true, ..plain(text) }
+    }
 
     #[test]
     fn rows_turn_tabs_into_spaces_and_back() {
@@ -850,13 +988,99 @@ mod tests {
         let text = Rope::from(body.as_str());
         let stop = AtomicBool::new(false);
         let at = body.find("Needle").unwrap();
-        assert_eq!(find(&text, "needle", 0, true, &stop), Some(at));
-        assert_eq!(find(&text, "needle", at + 1, true, &stop), Some(at));
-        assert_eq!(find(&text, "Needle", text.len(), false, &stop), Some(at));
-        assert_eq!(find(&text, "NEEDLE", 0, true, &stop), None);
-        assert_eq!(count_matches(&text, "ipsum", &stop), Some(5000));
-        assert_eq!(count_matches(&text, "dolor ", &stop), Some(4999));
-        assert_eq!(count_matches(&text, "ipsum", &AtomicBool::new(true)), None);
+        let place = Some(at..at + 6);
+        for query in [plain("needle"), plain("NEEDLE"), exact("Needle"), pattern("n.{4}e"), pattern(r"\bneed\w+")] {
+            assert_eq!(find(&text, &query, 0, true, &stop), place, "{query:?}");
+            assert_eq!(find(&text, &query, at + 1, true, &stop), place, "{query:?}");
+            assert_eq!(find(&text, &query, text.len(), false, &stop), place, "{query:?}");
+        }
+        assert_eq!(find(&text, &exact("NEEDLE"), 0, true, &stop), None);
+        assert_eq!(count_matches(&text, &plain("ipsum"), &stop), Some(5000));
+        assert_eq!(count_matches(&text, &plain("dolor "), &stop), Some(4999));
+        assert_eq!(count_matches(&text, &plain("ipsum"), &AtomicBool::new(true)), None);
+        assert_eq!(count_matches(&text, &pattern("ips(um"), &stop), Some(0));
+    }
+
+    #[test]
+    fn search_agrees_with_a_plain_one_wherever_the_pieces_end() {
+        // Matches side by side, and letters that change size with their case.
+        let stop = AtomicBool::new(false);
+        for (body, query) in [("a".repeat(9001), plain("aa")), ("aßé É-".repeat(3000), plain("é é")), ("ab\n\nc".repeat(4000), pattern(r"b\n+c?"))] {
+            let text = Rope::from(body.as_str());
+            let mut seen = Vec::new();
+            scan(&text, &query, 0..text.len(), &stop, |hit| {
+                seen.push(hit);
+                true
+            });
+            let want: Vec<_> = query.finder().unwrap().find_iter(body.as_bytes()).map(|hit| hit.range()).collect();
+            assert!(want.len() > 1000);
+            assert_eq!(seen, want, "{query:?}");
+        }
+        // One that can match nothing still ends.
+        assert_eq!(count_matches(&Rope::from("axxb"), &pattern("x*"), &stop), Some(1));
+    }
+
+    #[test]
+    fn undo_back_to_what_is_saved_is_no_change() {
+        let mut big = BigText::from_text("a");
+        big.put(Rope::from("b"), None);
+        assert!(big.dirty());
+        big.undo();
+        assert!(!big.dirty());
+        big.redo();
+        assert!(big.dirty());
+        let version = big.version();
+        big.insert("1", true);
+        big.insert("2", true);
+        big.mark_saved(version);
+        assert!(big.dirty(), "typed while it was being saved");
+        big.undo();
+        assert!(!big.dirty());
+        big.undo();
+        assert!(big.dirty(), "the text before the save");
+        big.redo();
+        assert!(!big.dirty());
+        // The same letters, typed again, are a new text.
+        big.insert("1", true);
+        big.undo();
+        big.insert("1", true);
+        assert!(big.dirty());
+    }
+
+    #[test]
+    fn replaces_one_match_or_all_of_them() {
+        let stop = AtomicBool::new(false);
+        let body = "one two One ".repeat(3000);
+        let text = Rope::from(body.as_str());
+        let (all, count) = replace_all(&text, &plain("one"), "$1é", &stop).unwrap();
+        assert_eq!((all.to_string(), count), (body.replace("one", "$1é").replace("One", "$1é"), 6000));
+        let (all, count) = replace_all(&text, &pattern(r"(two) One\s"), "", &stop).unwrap();
+        assert_eq!((all.to_string(), count), ("one ".repeat(3000), 3000));
+        assert!(replace_all(&text, &plain("one"), "", &AtomicBool::new(true)).is_none());
+
+        let mut big = BigText::from_text("one two one");
+        big.replace_match(&plain("one"), "1");
+        assert!(!big.dirty(), "nothing found is selected");
+        big.select(8, 3);
+        big.replace_match(&plain("ONE"), "1");
+        assert_eq!(big.text().to_string(), "one two 1");
+        // All at once is one thing to undo.
+        let (all, _) = replace_all(big.text(), &pattern("[a-z]+"), "x", &stop).unwrap();
+        big.put(all, None);
+        assert_eq!(big.text().to_string(), "x x 1");
+        big.insert("!", true);
+        big.undo();
+        big.undo();
+        assert_eq!(big.text().to_string(), "one two 1");
+        big.undo();
+        assert_eq!((big.text().to_string().as_str(), big.selected_text().as_str()), ("one two one", "one"));
+        big.redo();
+        big.redo();
+        assert_eq!((big.text().to_string().as_str(), big.can_redo()), ("x x 1", true));
+        big.never_saved();
+        big.undo();
+        big.undo();
+        assert!(big.dirty());
     }
 
     #[test]
@@ -910,17 +1134,16 @@ mod tests {
         assert_eq!(big.cut().as_deref(), Some("three\n\tfour"));
         assert!(big.is_empty() && big.cut().is_none());
         big.undo();
-        let changes = big.changes();
-        big.mark_saved(changes);
+        let version = big.version();
+        big.mark_saved(version);
         assert!(!big.dirty());
 
         // A tool's change keeps the selection, or the cursor for a whole file.
         big.go_to_line(2);
-        big.replace_range(0..5, "3");
+        big.put(Rope::from("3\n\tfour"), Some(0..1));
         assert_eq!((big.selected_text().as_str(), big.text().to_string().as_str()), ("3", "3\n\tfour"));
         big.go_to_line(9);
-        let len = big.len();
-        big.replace_range(0..len, "all new");
+        big.put(Rope::from("all new"), None);
         assert_eq!(big.selection(), 2..2);
     }
 
@@ -951,7 +1174,7 @@ mod tests {
         let mut big = BigText::from_text("ünï one\n\tone two\nthree");
         big.click(0, 4, 0, 80, 1, false);
         big.click(1, 7, 0, 80, 1, true);
-        let rows = big.rows(0, 10, 0, 80, Some("ONE"));
+        let rows = big.rows(0, 10, 0, 80, Some(&exact("ONE")));
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].text, "ünï one");
         assert_eq!((rows[0].selected, rows[0].break_selected, rows[0].caret), (Some((4, 7)), true, None));
@@ -959,7 +1182,7 @@ mod tests {
         assert_eq!(rows[1].text, "    one two");
         assert_eq!((rows[1].selected, rows[1].break_selected, rows[1].caret), (Some((0, 7)), false, Some(7)));
         assert_eq!(rows[2].selected, None);
-        let rows = big.rows(1, 1, 0, 80, Some("one"));
+        let rows = big.rows(1, 1, 0, 80, Some(&plain("ONE")));
         assert_eq!((rows.len(), rows[0].line), (1, 1));
         assert_eq!(rows[0].hits, vec![(4, 7)]);
         assert!(big.rows(5, 3, 0, 80, None).is_empty());

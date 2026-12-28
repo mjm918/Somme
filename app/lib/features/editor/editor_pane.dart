@@ -19,11 +19,13 @@ import '../../widgets/pressable.dart';
 import '../../widgets/surfaces.dart';
 import '../git/graph.dart' show ago;
 import 'big_editor.dart';
+import 'code_folds.dart';
 import 'code_help_view.dart';
 import 'code_theme.dart';
 import 'editor_actions.dart';
 import 'editor_model.dart';
 import 'file_menu.dart';
+import 'find_bar.dart';
 import 'markdown_preview.dart';
 
 /// Files open beside a terminal or in their own tab: a tab per file, the
@@ -532,6 +534,7 @@ class _CodeState extends State<_Code> {
     // The keys of the suggestions come before the editor's own.
     file.focus.onKeyEvent = _key;
     file.scroll.verticalScroller.addListener(_scrolled);
+    _shown.settled.addListener(_marksMoved);
   }
 
   @override
@@ -545,6 +548,12 @@ class _CodeState extends State<_Code> {
   }
 
   void _scrolled() => file.help?.closeHover();
+
+  /// Other lines show: the matches there are marked too.
+  void _marksMoved() {
+    final lines = _shown.lines;
+    if (mounted && lines.isNotEmpty && file.find.showing(lines.first.index, lines.last.index)) setState(() {});
+  }
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
@@ -676,6 +685,7 @@ class _CodeState extends State<_Code> {
           controller: file.code,
           scrollController: file.scroll,
           findController: file.find,
+          chunkAnalyzer: const CodeFolds(),
           focusNode: file.focus,
           toolbarController: _CodeMenu(file, _placeAt),
           // Long lines wrap to the width of the pane.
@@ -721,6 +731,12 @@ class _CodeState extends State<_Code> {
           },
           findBuilder: (context, controller, readOnly) => _FindBar(file: file, controller: controller, readOnly: readOnly),
           shortcutOverrideActions: {
+            CodeShortcutPasteIntent: CallbackAction<CodeShortcutPasteIntent>(
+              onInvoke: (_) {
+                pasteInto(file);
+                return null;
+              },
+            ),
             CodeShortcutSaveIntent: CallbackAction<CodeShortcutSaveIntent>(
               onInvoke: (_) {
                 onSave();
@@ -852,25 +868,17 @@ class _BlamePainter extends CustomPainter {
   bool shouldRepaint(_BlamePainter old) => old.note != note || old.row != row || old.style != style || old.places.file != places.file;
 }
 
-/// Find and replace, on top of the code. A JSON file can also be asked
-/// with a jq filter here.
-/// How tall one row of a find bar is.
-const double findRowHeight = 34;
-
+/// Find and replace, on top of the code.
 class _FindBar extends StatelessWidget implements PreferredSizeWidget {
   const _FindBar({required this.file, required this.controller, required this.readOnly});
   final EditorFile file;
   final CodeFindController controller;
   final bool readOnly;
 
-  static const double _row = findRowHeight;
-
   /// How much room the bar takes at the top of the code.
   static double heightOf(EditorFile file) {
     final value = file.find.value;
-    if (value == null) return 0;
-    final jq = file.isJson && file.jq.on;
-    return (value.replaceMode && !jq ? _row * 2 : _row) + 8;
+    return value == null ? 0 : FindBar.rowsOf(file, replacing: value.replaceMode) * findRowHeight + 8;
   }
 
   @override
@@ -880,258 +888,28 @@ class _FindBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final value = controller.value;
     if (value == null) return const SizedBox.shrink();
-    final t = context.tk;
-    final json = file.isJson;
-    final jq = json && file.jq.on;
     final result = value.result;
-    final count = result == null ? 'No results' : '${result.index + 1} of ${result.matches.length}';
-    void close() {
-      controller.close();
-      file.focus.requestFocus();
-    }
-
-    Widget toggle(IconData icon, String label, bool on, VoidCallback onTap) =>
-        WIconButton(icon: icon, label: label, size: 24, iconSize: 13, active: on, onTap: onTap);
-    Widget input(TextEditingController text, FocusNode focus, String hint, {VoidCallback? onEnter, VoidCallback? onBack}) => Expanded(
-      child: WField(
-        controller: text,
-        focusNode: focus,
-        hint: hint,
-        height: 26,
-        radius: 7,
-        fontSize: 12.5,
-        padding: const EdgeInsets.only(left: 8, right: 4),
-        onSubmitted: (_) {
-          // Shift+Enter goes back to the match before.
-          final back = onBack != null && HardwareKeyboard.instance.isShiftPressed;
-          (back ? onBack : onEnter)?.call();
-          // Enter keeps the keyboard in the box, for the next one.
-          focus.requestFocus();
-        },
-      ),
-    );
-    // Find in the text, or ask with jq.
-    final modes = !json
-        ? null
-        : Padding(
-            padding: const EdgeInsets.only(left: 1, right: 6),
-            child: SizedBox(
-              width: 84,
-              child: Segmented(
-                items: const ['Text', 'jq'],
-                index: jq ? 1 : 0,
-                onChanged: (at) {
-                  file.jq.setOn(at == 1);
-                  if (at == 1) {
-                    file.jq.focus.requestFocus();
-                  } else {
-                    controller.findInputFocusNode.requestFocus();
-                  }
-                },
-              ),
-            ),
-          );
-    return Align(
-      alignment: Alignment.topRight,
-      child: Padding(
-        padding: const EdgeInsets.only(top: 6, right: 10, left: 10),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: jq ? 640 : (json ? 490 : 400)),
-          child: SizedBox(
-            height: value.replaceMode && !jq ? _row * 2 : _row,
-            child: CallbackShortcuts(
-              bindings: {const SingleActivator(LogicalKeyboardKey.escape): close},
-              child: PopPanel(
-                radius: 10,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 5),
-                  child: jq
-                      ? JqRow(jq: file.jq, modes: modes!, onClose: close)
-                      : Column(
-                          children: [
-                            SizedBox(
-                              height: _row,
-                              child: Row(
-                                children: [
-                                  ?modes,
-                                  if (!readOnly)
-                                    WIconButton(
-                                      icon: value.replaceMode ? LucideIcons300.chevronDown : LucideIcons300.chevronRight,
-                                      label: value.replaceMode ? 'Hide replace' : 'Replace',
-                                      size: 24,
-                                      iconSize: 13,
-                                      onTap: controller.toggleMode,
-                                    ),
-                                  input(
-                                    controller.findInputController,
-                                    controller.findInputFocusNode,
-                                    'Find',
-                                    onEnter: controller.nextMatch,
-                                    onBack: controller.previousMatch,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  SizedBox(
-                                    width: 62,
-                                    child: Text(count, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.caption),
-                                  ),
-                                  toggle(LucideIcons300.caseSensitive, 'Match case', value.option.caseSensitive, controller.toggleCaseSensitive),
-                                  toggle(LucideIcons300.regex, 'Regular expression', value.option.regex, controller.toggleRegex),
-                                  WIconButton(
-                                    icon: LucideIcons300.arrowUp,
-                                    label: 'Previous',
-                                    size: 24,
-                                    iconSize: 13,
-                                    onTap: result == null ? null : controller.previousMatch,
-                                  ),
-                                  WIconButton(
-                                    icon: LucideIcons300.arrowDown,
-                                    label: 'Next',
-                                    size: 24,
-                                    iconSize: 13,
-                                    onTap: result == null ? null : controller.nextMatch,
-                                  ),
-                                  WIconButton(icon: LucideIcons300.x, label: 'Close find', size: 24, iconSize: 13, onTap: close),
-                                ],
-                              ),
-                            ),
-                            if (value.replaceMode)
-                              SizedBox(
-                                height: _row,
-                                child: Row(
-                                  children: [
-                                    SizedBox(width: json ? 115 : 24),
-                                    input(
-                                      controller.replaceInputController,
-                                      controller.replaceInputFocusNode,
-                                      'Replace with',
-                                      onEnter: result == null ? null : controller.replaceMatch,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    WButton(label: 'Replace', height: 24, onTap: result == null ? null : controller.replaceMatch),
-                                    const SizedBox(width: 4),
-                                    WButton(label: 'All', height: 24, onTap: result == null ? null : controller.replaceAllMatches),
-                                    const SizedBox(width: 2),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The find bar set to jq: the filter, how it went, and a switch for
-/// giving it every value at once.
-class JqRow extends StatefulWidget {
-  const JqRow({super.key, required this.jq, required this.modes, required this.onClose});
-  final JqRun jq;
-  final Widget modes;
-  final VoidCallback onClose;
-
-  @override
-  State<JqRow> createState() => _JqRowState();
-}
-
-class _JqRowState extends State<JqRow> {
-  static const _slurpTip = 'All as one array, as jq --slurp gives it';
-
-  @override
-  void initState() {
-    super.initState();
-    // The bar opened on jq: the filter takes the keyboard.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.jq.focus.requestFocus();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tk;
-    final jq = widget.jq;
-    return ListenableBuilder(
-      listenable: jq,
-      builder: (context, _) {
-        final outcome = jq.outcome;
-        final (String status, Color color) = switch ((jq.running, jq.invalid, outcome)) {
-          (true, _, _) => ('Running…', t.t2),
-          (_, final String _, _) => ('The filter is not valid', t.bad),
-          (_, _, final ed.JqOutcome out) => ('${out.count == 1 ? '1 result' : '${out.count} results'}${out.cut ? ', more left out' : ''}', t.t2),
-          _ => ('', t.t2),
-        };
-        void slurp() {
-          jq.toggleSlurp();
-          // The click took the keyboard from the filter.
-          jq.focus.requestFocus();
-        }
-
-        return SizedBox(
-          height: _FindBar._row,
-          child: LayoutBuilder(
-            builder: (context, box) {
-              final wide = box.maxWidth >= 540;
-              return Row(
-                children: [
-                  widget.modes,
-                  Expanded(
-                    child: WField(
-                      controller: jq.filter,
-                      focusNode: jq.focus,
-                      hint: 'jq filter, like .items[] | select(.ok) | .name',
-                      height: 26,
-                      radius: 7,
-                      fontSize: 12.5,
-                      mono: true,
-                      padding: const EdgeInsets.only(left: 8, right: 4),
-                      onSubmitted: (_) {
-                        jq.run();
-                        jq.focus.requestFocus();
-                      },
-                    ),
-                  ),
-                  if (status.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 8),
-                      child: Text(status, maxLines: 1, style: t.caption.copyWith(color: color)),
-                    ),
-                  const SizedBox(width: 6),
-                  // The words when there is room for them, else a sign.
-                  if (wide)
-                    Tooltip(
-                      message: _slurpTip,
-                      waitDuration: const Duration(milliseconds: 500),
-                      child: Pressable(
-                        onTap: slurp,
-                        radius: 6,
-                        selected: jq.slurp,
-                        builder: (context, s) => AnimatedContainer(
-                          duration: Motion.fast,
-                          curve: Motion.smooth,
-                          height: 24,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: jq.slurp ? t.accent.withValues(alpha: t.dark ? .26 : .16) : (s.hovered ? t.f2 : t.f2.withValues(alpha: 0)),
-                            borderRadius: rounded(6),
-                          ),
-                          child: Text('All as one array', maxLines: 1, style: t.caption.copyWith(color: jq.slurp ? t.accentText : t.t2)),
-                        ),
-                      ),
-                    )
-                  else
-                    WIconButton(icon: LucideIcons300.brackets, label: _slurpTip, size: 24, iconSize: 13, active: jq.slurp, onTap: slurp),
-                  const SizedBox(width: 2),
-                  WIconButton(icon: LucideIcons300.x, label: 'Close find', size: 24, iconSize: 13, onTap: widget.onClose),
-                ],
-              );
-            },
-          ),
-        );
+    return FindBar(
+      file: file,
+      find: controller.findInputController,
+      findFocus: controller.findInputFocusNode,
+      replacement: controller.replaceInputController,
+      replacementFocus: controller.replaceInputFocusNode,
+      replacing: value.replaceMode,
+      matchCase: value.option.caseSensitive,
+      pattern: value.option.regex,
+      status: result == null ? 'No results' : '${result.index + 1} of ${result.matches.length}',
+      found: result != null,
+      onReplacing: readOnly ? null : controller.toggleMode,
+      onMatchCase: controller.toggleCaseSensitive,
+      onPattern: controller.toggleRegex,
+      onNext: controller.nextMatch,
+      onPrevious: controller.previousMatch,
+      onReplace: controller.replaceMatch,
+      onReplaceAll: controller.replaceAllMatches,
+      onClose: () {
+        controller.close();
+        file.focus.requestFocus();
       },
     );
   }
@@ -1156,7 +934,7 @@ class _Status extends StatelessWidget {
       listenable: Listenable.merge([file, core.settings, file.help]),
       builder: (context, _) {
         final help = file.help;
-        final kind = file.big ? 'Big file: plain text only' : (file.lang?.label ?? 'Plain text');
+        final kind = file.big ? (file.isJson ? 'JSON, big file' : 'Big file: plain text only') : (file.lang?.label ?? 'Plain text');
         final blameOn = core.settings.flag('lineBlame');
         final change = file.lineChange;
         final sha = change?.sha;

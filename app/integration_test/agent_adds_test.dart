@@ -75,7 +75,7 @@ void main() {
     await settle(tester, 900);
     await shot(tester, 'a2-board');
     // The file is a board that opens again as it was.
-    final again = Board.parse((await ed.editorRead(disk: 0, path: tab.path!, sudo: false)).text);
+    final again = Board.parse((await ed.editorRead(disk: 0, path: tab.path!, kind: ed.TextKind.whole, sudo: false)).text);
     expect(again.items.length, 10);
     // One that can't be read is refused, and no tab is left.
     final bad = await agent.call('add_board', {

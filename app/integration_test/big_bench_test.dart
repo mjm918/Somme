@@ -75,7 +75,11 @@ void main() {
       clock
         ..reset()
         ..start();
-      final count = await bg.bigCount(id: doc.id, run: 900000 + size, query: 'status=200');
+      final count = await bg.bigCount(
+        id: doc.id,
+        run: 900000 + size,
+        query: const bg.BigQuery(text: 'status=200', matchCase: true, pattern: false),
+      );
       final counted = clock.elapsedMilliseconds;
       clock.reset();
       final saved = await saveFile(file);

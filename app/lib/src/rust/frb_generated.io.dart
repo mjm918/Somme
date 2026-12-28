@@ -187,6 +187,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigMove dco_decode_big_move(dynamic raw);
 
   @protected
+  BigQuery dco_decode_big_query(dynamic raw);
+
+  @protected
   BigRow dco_decode_big_row(dynamic raw);
 
   @protected
@@ -223,6 +226,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AutoScopeDto dco_decode_box_autoadd_auto_scope_dto(dynamic raw);
 
   @protected
+  BigQuery dco_decode_box_autoadd_big_query(dynamic raw);
+
+  @protected
   BigState dco_decode_box_autoadd_big_state(dynamic raw);
 
   @protected
@@ -235,10 +241,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChatKeptDto dco_decode_box_autoadd_chat_kept_dto(dynamic raw);
 
   @protected
+  CodeChange dco_decode_box_autoadd_code_change(dynamic raw);
+
+  @protected
   CompletionDto dco_decode_box_autoadd_completion_dto(dynamic raw);
 
   @protected
   CursorView dco_decode_box_autoadd_cursor_view(dynamic raw);
+
+  @protected
+  EditSpot dco_decode_box_autoadd_edit_spot(dynamic raw);
 
   @protected
   FileEntry dco_decode_box_autoadd_file_entry(dynamic raw);
@@ -331,6 +343,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SyncStatusDto dco_decode_box_autoadd_sync_status_dto(dynamic raw);
 
   @protected
+  TextTool dco_decode_box_autoadd_text_tool(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_16(dynamic raw);
 
   @protected
@@ -362,6 +377,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ChoiceDto dco_decode_choice_dto(dynamic raw);
+
+  @protected
+  CodeChange dco_decode_code_change(dynamic raw);
+
+  @protected
+  CodeChanged dco_decode_code_changed(dynamic raw);
 
   @protected
   CommitDetails dco_decode_commit_details(dynamic raw);
@@ -398,6 +419,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DroppedItem dco_decode_dropped_item(dynamic raw);
+
+  @protected
+  EditSpot dco_decode_edit_spot(dynamic raw);
 
   @protected
   double dco_decode_f_32(dynamic raw);
@@ -904,6 +928,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AutoScopeDto? dco_decode_opt_box_autoadd_auto_scope_dto(dynamic raw);
 
   @protected
+  BigQuery? dco_decode_opt_box_autoadd_big_query(dynamic raw);
+
+  @protected
   BigState? dco_decode_opt_box_autoadd_big_state(dynamic raw);
 
   @protected
@@ -917,6 +944,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CursorView? dco_decode_opt_box_autoadd_cursor_view(dynamic raw);
+
+  @protected
+  EditSpot? dco_decode_opt_box_autoadd_edit_spot(dynamic raw);
 
   @protected
   FileEntry? dco_decode_opt_box_autoadd_file_entry(dynamic raw);
@@ -968,6 +998,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpottedDto? dco_decode_opt_box_autoadd_spotted_dto(dynamic raw);
+
+  @protected
+  TextTool? dco_decode_opt_box_autoadd_text_tool(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_16(dynamic raw);
@@ -1106,6 +1139,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TermTheme dco_decode_term_theme(dynamic raw);
+
+  @protected
+  TextKind dco_decode_text_kind(dynamic raw);
 
   @protected
   TextTool dco_decode_text_tool(dynamic raw);
@@ -1312,6 +1348,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigMove sse_decode_big_move(SseDeserializer deserializer);
 
   @protected
+  BigQuery sse_decode_big_query(SseDeserializer deserializer);
+
+  @protected
   BigRow sse_decode_big_row(SseDeserializer deserializer);
 
   @protected
@@ -1348,6 +1387,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AutoScopeDto sse_decode_box_autoadd_auto_scope_dto(SseDeserializer deserializer);
 
   @protected
+  BigQuery sse_decode_box_autoadd_big_query(SseDeserializer deserializer);
+
+  @protected
   BigState sse_decode_box_autoadd_big_state(SseDeserializer deserializer);
 
   @protected
@@ -1360,10 +1402,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChatKeptDto sse_decode_box_autoadd_chat_kept_dto(SseDeserializer deserializer);
 
   @protected
+  CodeChange sse_decode_box_autoadd_code_change(SseDeserializer deserializer);
+
+  @protected
   CompletionDto sse_decode_box_autoadd_completion_dto(SseDeserializer deserializer);
 
   @protected
   CursorView sse_decode_box_autoadd_cursor_view(SseDeserializer deserializer);
+
+  @protected
+  EditSpot sse_decode_box_autoadd_edit_spot(SseDeserializer deserializer);
 
   @protected
   FileEntry sse_decode_box_autoadd_file_entry(SseDeserializer deserializer);
@@ -1456,6 +1504,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SyncStatusDto sse_decode_box_autoadd_sync_status_dto(SseDeserializer deserializer);
 
   @protected
+  TextTool sse_decode_box_autoadd_text_tool(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_box_autoadd_u_16(SseDeserializer deserializer);
 
   @protected
@@ -1487,6 +1538,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ChoiceDto sse_decode_choice_dto(SseDeserializer deserializer);
+
+  @protected
+  CodeChange sse_decode_code_change(SseDeserializer deserializer);
+
+  @protected
+  CodeChanged sse_decode_code_changed(SseDeserializer deserializer);
 
   @protected
   CommitDetails sse_decode_commit_details(SseDeserializer deserializer);
@@ -1523,6 +1580,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DroppedItem sse_decode_dropped_item(SseDeserializer deserializer);
+
+  @protected
+  EditSpot sse_decode_edit_spot(SseDeserializer deserializer);
 
   @protected
   double sse_decode_f_32(SseDeserializer deserializer);
@@ -2029,6 +2089,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AutoScopeDto? sse_decode_opt_box_autoadd_auto_scope_dto(SseDeserializer deserializer);
 
   @protected
+  BigQuery? sse_decode_opt_box_autoadd_big_query(SseDeserializer deserializer);
+
+  @protected
   BigState? sse_decode_opt_box_autoadd_big_state(SseDeserializer deserializer);
 
   @protected
@@ -2042,6 +2105,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CursorView? sse_decode_opt_box_autoadd_cursor_view(SseDeserializer deserializer);
+
+  @protected
+  EditSpot? sse_decode_opt_box_autoadd_edit_spot(SseDeserializer deserializer);
 
   @protected
   FileEntry? sse_decode_opt_box_autoadd_file_entry(SseDeserializer deserializer);
@@ -2093,6 +2159,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpottedDto? sse_decode_opt_box_autoadd_spotted_dto(SseDeserializer deserializer);
+
+  @protected
+  TextTool? sse_decode_opt_box_autoadd_text_tool(SseDeserializer deserializer);
 
   @protected
   int? sse_decode_opt_box_autoadd_u_16(SseDeserializer deserializer);
@@ -2231,6 +2300,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TermTheme sse_decode_term_theme(SseDeserializer deserializer);
+
+  @protected
+  TextKind sse_decode_text_kind(SseDeserializer deserializer);
 
   @protected
   TextTool sse_decode_text_tool(SseDeserializer deserializer);
@@ -2437,6 +2509,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_big_move(BigMove self, SseSerializer serializer);
 
   @protected
+  void sse_encode_big_query(BigQuery self, SseSerializer serializer);
+
+  @protected
   void sse_encode_big_row(BigRow self, SseSerializer serializer);
 
   @protected
@@ -2473,6 +2548,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_auto_scope_dto(AutoScopeDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_big_query(BigQuery self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_big_state(BigState self, SseSerializer serializer);
 
   @protected
@@ -2485,10 +2563,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_chat_kept_dto(ChatKeptDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_code_change(CodeChange self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_completion_dto(CompletionDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_cursor_view(CursorView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_edit_spot(EditSpot self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_file_entry(FileEntry self, SseSerializer serializer);
@@ -2581,6 +2665,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_sync_status_dto(SyncStatusDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_text_tool(TextTool self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_u_16(int self, SseSerializer serializer);
 
   @protected
@@ -2612,6 +2699,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_choice_dto(ChoiceDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_code_change(CodeChange self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_code_changed(CodeChanged self, SseSerializer serializer);
 
   @protected
   void sse_encode_commit_details(CommitDetails self, SseSerializer serializer);
@@ -2648,6 +2741,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_dropped_item(DroppedItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_edit_spot(EditSpot self, SseSerializer serializer);
 
   @protected
   void sse_encode_f_32(double self, SseSerializer serializer);
@@ -3154,6 +3250,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_auto_scope_dto(AutoScopeDto? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_big_query(BigQuery? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_big_state(BigState? self, SseSerializer serializer);
 
   @protected
@@ -3167,6 +3266,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_cursor_view(CursorView? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_edit_spot(EditSpot? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_file_entry(FileEntry? self, SseSerializer serializer);
@@ -3218,6 +3320,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_spotted_dto(SpottedDto? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_text_tool(TextTool? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_u_16(int? self, SseSerializer serializer);
@@ -3356,6 +3461,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_term_theme(TermTheme self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_text_kind(TextKind self, SseSerializer serializer);
 
   @protected
   void sse_encode_text_tool(TextTool self, SseSerializer serializer);

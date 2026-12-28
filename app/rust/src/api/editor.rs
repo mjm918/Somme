@@ -8,7 +8,7 @@ use std::sync::Arc;
 use flutter_rust_bridge::frb;
 use parking_lot::Mutex;
 use somme_core::editor::tools::Tool;
-use somme_core::editor::{blame, jq, markdown, scratch, system_open, text};
+use somme_core::editor::{blame, change, jq, markdown, scratch, system_open, text};
 use somme_application::ports::RemoteFs;
 use somme_core::terminal::disk::{Disk, DiskError};
 
@@ -117,6 +117,29 @@ pub(crate) fn refusal(err: DiskError, can_sudo: bool) -> ApiError {
     ApiError::new(kind, err.to_string())
 }
 
+/// What a text is, which says how much of it is too much for the code editor.
+#[derive(Clone, Copy)]
+pub enum TextKind {
+    /// JSON, or text in no language the app colors. The big editor shows it
+    /// as well, and takes it sooner.
+    Plain,
+    Code,
+    Markdown,
+    /// It is not for an editor: it always comes as text, however big.
+    Whole,
+}
+
+impl From<TextKind> for text::Kind {
+    fn from(kind: TextKind) -> Self {
+        match kind {
+            TextKind::Plain => Self::Plain,
+            TextKind::Code => Self::Code,
+            TextKind::Markdown => Self::Markdown,
+            TextKind::Whole => Self::Whole,
+        }
+    }
+}
+
 /// A file's text, ready for the editor.
 pub struct FileDoc {
     pub text: String,
@@ -128,12 +151,12 @@ pub struct FileDoc {
 
 /// Reads a file as text. With `sudo` it is read as root on the server, with
 /// the user's sudo `password` when sudo asked for one.
-pub async fn editor_read(disk: u64, path: String, sudo: bool, password: Option<String>) -> Result<FileDoc, ApiError> {
+pub async fn editor_read(disk: u64, path: String, kind: TextKind, sudo: bool, password: Option<String>) -> Result<FileDoc, ApiError> {
     let disk = disk_of(disk)?;
     let can_sudo = disk.can_sudo() && !sudo;
     disk.run(move |disk| {
         let path = Path::new(&path);
-        if sudo { text::read_as_root(disk, path, password.as_deref()) } else { text::read(disk, path) }
+        if sudo { text::read_as_root(disk, path, kind.into(), password.as_deref()) } else { text::read(disk, path, kind.into()) }
     })
     .await
     .map(|read| match read {
@@ -263,27 +286,81 @@ pub enum TextTool {
     UrlDecode,
 }
 
-/// The text after the tool, or why the tool can't change it. A whole big
-/// file takes a while, so this does not hold up the screen.
-pub async fn editor_tool(tool: TextTool, text: String) -> Result<String, ApiError> {
-    apply_tool(tool, text).await
+impl From<TextTool> for Tool {
+    fn from(tool: TextTool) -> Self {
+        match tool {
+            TextTool::FormatJson => Tool::FormatJson,
+            TextTool::MinifyJson => Tool::MinifyJson,
+            TextTool::Base64Encode => Tool::Base64Encode,
+            TextTool::Base64Decode => Tool::Base64Decode,
+            TextTool::UrlEncode => Tool::UrlEncode,
+            TextTool::UrlDecode => Tool::UrlDecode,
+        }
+    }
 }
 
-#[frb(ignore)]
-pub(crate) async fn apply_tool(tool: TextTool, text: String) -> Result<String, ApiError> {
-    let tool = match tool {
-        TextTool::FormatJson => Tool::FormatJson,
-        TextTool::MinifyJson => Tool::MinifyJson,
-        TextTool::Base64Encode => Tool::Base64Encode,
-        TextTool::Base64Decode => Tool::Base64Decode,
-        TextTool::UrlEncode => Tool::UrlEncode,
-        TextTool::UrlDecode => Tool::UrlDecode,
-    };
-    match tokio::task::spawn_blocking(move || tool.apply(&text)).await {
-        Ok(Ok(text)) => Ok(text),
+/// A place in the code editor's text: a line, and UTF-16 units into it,
+/// both counted from zero.
+pub struct EditSpot {
+    pub line: u32,
+    pub at: u32,
+}
+
+/// A change the code editor is about to make to its text.
+pub struct CodeChange {
+    /// The text before it, with the line breaks it is saved with.
+    pub text: String,
+    /// What it changes. None for all of the text.
+    pub from: Option<EditSpot>,
+    pub to: Option<EditSpot>,
+    /// The cursor's place, which it keeps when all of the text changes.
+    pub cursor: EditSpot,
+    /// Changes the text there.
+    pub tool: Option<TextTool>,
+    /// Takes the place of the text there. Used with no `tool`.
+    pub paste: String,
+    pub kind: TextKind,
+    /// The text was changed before, and not saved.
+    pub dirty: bool,
+}
+
+/// What came of a [`CodeChange`].
+pub struct CodeChanged {
+    /// What to put there. None when nothing changes.
+    pub text: Option<String>,
+    /// Set when it is too much for the code editor. The whole text, changed,
+    /// is in the core under this number, for the big editor. One undo there
+    /// takes the change back.
+    pub big: Option<u64>,
+}
+
+/// Works out a change to the code editor's text, or why it can't be made.
+/// Format JSON makes a small file a big one, and so may a paste. It does
+/// not hold up the screen.
+pub async fn editor_change(change: CodeChange) -> Result<CodeChanged, ApiError> {
+    match tokio::task::spawn_blocking(move || work_out(change)).await {
+        Ok(Ok(done)) => Ok(done),
         Ok(Err(why)) => Err(ApiError::new("tool", why)),
         Err(_) => Err(ApiError::new("tool", "The tool stopped.")),
     }
+}
+
+fn work_out(change: CodeChange) -> Result<CodeChanged, String> {
+    let CodeChange { text, from, to, cursor, tool, paste, kind, dirty } = change;
+    let spot = |spot: EditSpot| change::Spot { line: spot.line as usize, at: spot.at as usize };
+    let done = change::make(change::Change {
+        range: from.zip(to).map(|(from, to)| (spot(from), spot(to))),
+        cursor: spot(cursor),
+        how: tool.map_or(change::How::Paste(paste), |tool| change::How::Tool(tool.into())),
+        text,
+        kind: kind.into(),
+        dirty,
+    })?;
+    Ok(match done {
+        change::Changed::Same => CodeChanged { text: None, big: None },
+        change::Changed::Text(text) => CodeChanged { text: Some(text), big: None },
+        change::Changed::Big(text) => CodeChanged { text: None, big: Some(big_keep(text)) },
+    })
 }
 
 // ---------------------------------------------------------------- blame

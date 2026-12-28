@@ -9,7 +9,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'editor.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_tool`, `disk_of`, `in_use`, `linger_or_close`, `md_image`, `refusal`, `run_jq`
+// These functions are ignored because they are not marked as `pub`: `disk_of`, `in_use`, `linger_or_close`, `md_image`, `refusal`, `run_jq`, `work_out`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `from`, `from`
 
 /// The disk a terminal's shell runs on, as a number to open its files with:
 /// 0 for this computer. The number stays good after the terminal closes, so
@@ -25,8 +26,8 @@ void editorDiskClose({required int disk}) => RustLib.instance.api.crateApiEditor
 
 /// Reads a file as text. With `sudo` it is read as root on the server, with
 /// the user's sudo `password` when sudo asked for one.
-Future<FileDoc> editorRead({required int disk, required String path, required bool sudo, String? password}) =>
-    RustLib.instance.api.crateApiEditorEditorRead(disk: disk, path: path, sudo: sudo, password: password);
+Future<FileDoc> editorRead({required int disk, required String path, required TextKind kind, required bool sudo, String? password}) =>
+    RustLib.instance.api.crateApiEditorEditorRead(disk: disk, path: path, kind: kind, sudo: sudo, password: password);
 
 /// Saves a file's text. With `sudo` it is written as root on the server.
 Future<void> editorWrite({required int disk, required String path, required String text, required bool sudo, String? password}) =>
@@ -68,9 +69,10 @@ Future<List<OpenEntry>> editorOpenList() => RustLib.instance.api.crateApiEditorE
 
 Future<void> editorOpenListSave({required List<OpenEntry> entries}) => RustLib.instance.api.crateApiEditorEditorOpenListSave(entries: entries);
 
-/// The text after the tool, or why the tool can't change it. A whole big
-/// file takes a while, so this does not hold up the screen.
-Future<String> editorTool({required TextTool tool, required String text}) => RustLib.instance.api.crateApiEditorEditorTool(tool: tool, text: text);
+/// Works out a change to the code editor's text, or why it can't be made.
+/// Format JSON makes a small file a big one, and so may a paste. It does
+/// not hold up the screen.
+Future<CodeChanged> editorChange({required CodeChange change}) => RustLib.instance.api.crateApiEditorEditorChange(change: change);
 
 /// Blames the file at `path` on this computer as it reads now, saved or
 /// not. None when the file is not in a repo, not committed, or too long.
@@ -144,6 +146,83 @@ class BlameChange {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BlameChange && runtimeType == other.runtimeType && sha == other.sha && author == other.author && time == other.time && summary == other.summary;
+}
+
+/// A change the code editor is about to make to its text.
+class CodeChange {
+  /// The text before it, with the line breaks it is saved with.
+  final String text;
+
+  /// What it changes. None for all of the text.
+  final EditSpot? from;
+  final EditSpot? to;
+
+  /// The cursor's place, which it keeps when all of the text changes.
+  final EditSpot cursor;
+
+  /// Changes the text there.
+  final TextTool? tool;
+
+  /// Takes the place of the text there. Used with no `tool`.
+  final String paste;
+  final TextKind kind;
+
+  /// The text was changed before, and not saved.
+  final bool dirty;
+
+  const CodeChange({required this.text, this.from, this.to, required this.cursor, this.tool, required this.paste, required this.kind, required this.dirty});
+
+  @override
+  int get hashCode => text.hashCode ^ from.hashCode ^ to.hashCode ^ cursor.hashCode ^ tool.hashCode ^ paste.hashCode ^ kind.hashCode ^ dirty.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CodeChange &&
+          runtimeType == other.runtimeType &&
+          text == other.text &&
+          from == other.from &&
+          to == other.to &&
+          cursor == other.cursor &&
+          tool == other.tool &&
+          paste == other.paste &&
+          kind == other.kind &&
+          dirty == other.dirty;
+}
+
+/// What came of a [`CodeChange`].
+class CodeChanged {
+  /// What to put there. None when nothing changes.
+  final String? text;
+
+  /// Set when it is too much for the code editor. The whole text, changed,
+  /// is in the core under this number, for the big editor. One undo there
+  /// takes the change back.
+  final int? big;
+
+  const CodeChanged({this.text, this.big});
+
+  @override
+  int get hashCode => text.hashCode ^ big.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is CodeChanged && runtimeType == other.runtimeType && text == other.text && big == other.big;
+}
+
+/// A place in the code editor's text: a line, and UTF-16 units into it,
+/// both counted from zero.
+class EditSpot {
+  final int line;
+  final int at;
+
+  const EditSpot({required this.line, required this.at});
+
+  @override
+  int get hashCode => line.hashCode ^ at.hashCode;
+
+  @override
+  bool operator ==(Object other) => identical(this, other) || other is EditSpot && runtimeType == other.runtimeType && line == other.line && at == other.at;
 }
 
 /// A file's text, ready for the editor.
@@ -308,6 +387,18 @@ class OpenEntry {
   @override
   bool operator ==(Object other) =>
       identical(this, other) || other is OpenEntry && runtimeType == other.runtimeType && path == other.path && scratch == other.scratch;
+}
+
+/// What a text is, which says how much of it is too much for the code editor.
+enum TextKind {
+  /// JSON, or text in no language the app colors. The big editor shows it
+  /// as well, and takes it sooner.
+  plain,
+  code,
+  markdown,
+
+  /// It is not for an editor: it always comes as text, however big.
+  whole,
 }
 
 /// A change the editor can make to the picked text, or to the whole file.

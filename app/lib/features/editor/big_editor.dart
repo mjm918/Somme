@@ -14,15 +14,16 @@ import '../../src/rust/api/big.dart' as bg;
 import '../../theme/tokens.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/menu.dart';
-import '../../widgets/surfaces.dart';
 import 'big_model.dart';
+import 'code_theme.dart';
 import 'editor_actions.dart';
 import 'editor_model.dart';
-import 'editor_pane.dart' show JqRow, findRowHeight;
+import 'find_bar.dart';
+import 'json_colors.dart';
 
-/// A plain text editor for files too big for the code editor, like logs of
-/// a gigabyte. Only the lines on screen are laid out, so it stays smooth
-/// however long the file is.
+/// An editor for files too big for the code editor, like logs of a gigabyte
+/// or a large JSON file. Only the lines on screen are laid out, so it stays
+/// smooth however long the file is. It colors JSON; the rest is plain text.
 class BigEditor extends StatefulWidget {
   const BigEditor({super.key, required this.file, required this.onSave});
   final EditorFile file;
@@ -231,6 +232,8 @@ class _BigEditorState extends State<BigEditor> with TextInputClient {
       shift ? doc.redo() : doc.undo();
     } else if (command && !os.isMac && key == LogicalKeyboardKey.keyY) {
       doc.redo();
+    } else if (command && !keys.isAltPressed && replaceKey(key, shift: shift)) {
+      doc.openBar(BigBar.find, replace: true);
     } else if (command && key == LogicalKeyboardKey.keyF) {
       doc.openBar(BigBar.find);
     } else if (command && key == LogicalKeyboardKey.keyG) {
@@ -267,6 +270,7 @@ class _BigEditorState extends State<BigEditor> with TextInputClient {
           hit: t.warn.withValues(alpha: .3),
           caret: t.accentText,
           thumb: t.t3.withValues(alpha: .45),
+          json: file.isJson ? syntaxTheme(t) : null,
         );
         final view = Focus(
           focusNode: file.focus,
@@ -321,95 +325,63 @@ class _Bar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tk;
     final doc = file.bigDoc!;
-    final finding = doc.bar == BigBar.find;
-    final json = finding && file.isJson;
-    final jq = json && file.jq.on;
-    // Find in the text, or ask with jq.
-    final modes = !json
-        ? null
-        : Padding(
-            padding: const EdgeInsets.only(left: 1, right: 6),
-            child: SizedBox(
-              width: 84,
-              child: Segmented(
-                items: const ['Text', 'jq'],
-                index: jq ? 1 : 0,
-                onChanged: (at) {
-                  file.jq.setOn(at == 1);
-                  (at == 1 ? file.jq.focus : doc.queryFocus).requestFocus();
-                },
-              ),
-            ),
-          );
-    return Align(
-      alignment: Alignment.topRight,
-      child: Padding(
-        padding: const EdgeInsets.only(top: 6, right: 10, left: 10, bottom: 2),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: jq ? 640 : (json ? 490 : 400)),
-          child: SizedBox(
-            height: findRowHeight,
-            child: CallbackShortcuts(
-              bindings: {
-                const SingleActivator(LogicalKeyboardKey.escape): doc.closeBar,
-                // Find next and previous also work while typing the query.
-                SingleActivator(LogicalKeyboardKey.keyG, meta: os.isMac, control: !os.isMac): () => doc.findOrOpen(forward: true),
-                SingleActivator(LogicalKeyboardKey.keyG, meta: os.isMac, control: !os.isMac, shift: true): () => doc.findOrOpen(forward: false),
+    if (doc.bar == BigBar.find) {
+      return FindBar(
+        file: file,
+        find: doc.query,
+        findFocus: doc.queryFocus,
+        replacement: doc.replacement,
+        replacementFocus: doc.replacementFocus,
+        replacing: doc.replacing,
+        matchCase: doc.matchCase,
+        pattern: doc.pattern,
+        status: doc.barStatus,
+        found: doc.finding != null && !doc.invalid && doc.count != 0,
+        onReplacing: doc.toggleReplacing,
+        onMatchCase: doc.toggleCase,
+        onPattern: doc.togglePattern,
+        onNext: () => doc.find(forward: true),
+        onPrevious: () => doc.find(forward: false),
+        onReplace: doc.replaceMatch,
+        onReplaceAll: doc.replaceAll,
+        onClose: doc.closeBar,
+        bottom: 2,
+        shortcuts: {
+          // Find next and previous also work while typing the query.
+          SingleActivator(LogicalKeyboardKey.keyG, meta: os.isMac, control: !os.isMac): () => doc.findOrOpen(forward: true),
+          SingleActivator(LogicalKeyboardKey.keyG, meta: os.isMac, control: !os.isMac, shift: true): () => doc.findOrOpen(forward: false),
+        },
+      );
+    }
+    return FindPanel(
+      width: 400,
+      bottom: 2,
+      shortcuts: {const SingleActivator(LogicalKeyboardKey.escape): doc.closeBar},
+      child: Row(
+        children: [
+          Expanded(
+            child: WField(
+              controller: doc.query,
+              focusNode: doc.queryFocus,
+              hint: 'Go to line',
+              height: 26,
+              radius: 7,
+              fontSize: 12.5,
+              padding: const EdgeInsets.only(left: 8, right: 4),
+              onSubmitted: (_) {
+                doc.goToTyped();
+                // A number that is none keeps the keyboard in the box.
+                if (doc.bar != null) doc.queryFocus.requestFocus();
               },
-              child: PopPanel(
-                radius: 10,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 5),
-                  child: jq
-                      ? JqRow(jq: file.jq, modes: modes!, onClose: doc.closeBar)
-                      : Row(
-                          children: [
-                            ?modes,
-                            Expanded(
-                              child: WField(
-                                controller: doc.query,
-                                focusNode: doc.queryFocus,
-                                hint: finding ? 'Find' : 'Go to line',
-                                height: 26,
-                                radius: 7,
-                                fontSize: 12.5,
-                                padding: const EdgeInsets.only(left: 8, right: 4),
-                                onSubmitted: (_) {
-                                  doc.submitBar(back: HardwareKeyboard.instance.isShiftPressed);
-                                  // Enter keeps the keyboard in the box, for the next one.
-                                  if (doc.bar != null) doc.queryFocus.requestFocus();
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(minWidth: 62),
-                              child: Text(doc.barStatus, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.caption),
-                            ),
-                            if (finding) ...[
-                              WIconButton(
-                                icon: LucideIcons300.arrowUp,
-                                label: 'Previous',
-                                size: 24,
-                                iconSize: 13,
-                                onTap: doc.finding == null ? null : () => doc.find(forward: false),
-                              ),
-                              WIconButton(
-                                icon: LucideIcons300.arrowDown,
-                                label: 'Next',
-                                size: 24,
-                                iconSize: 13,
-                                onTap: doc.finding == null ? null : () => doc.find(forward: true),
-                              ),
-                            ],
-                            WIconButton(icon: LucideIcons300.x, label: finding ? 'Close find' : 'Close', size: 24, iconSize: 13, onTap: doc.closeBar),
-                          ],
-                        ),
-                ),
-              ),
             ),
           ),
-        ),
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 62),
+            child: Text(doc.barStatus, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.caption),
+          ),
+          WIconButton(icon: LucideIcons300.x, label: 'Close', size: 24, iconSize: 13, onTap: doc.closeBar),
+        ],
       ),
     );
   }
@@ -427,6 +399,7 @@ class _Look {
     required this.hit,
     required this.caret,
     required this.thumb,
+    required this.json,
   });
 
   final TextStyle text, number;
@@ -438,6 +411,9 @@ class _Look {
   final Color line;
   final Color selection, hit, caret, thumb;
 
+  /// The colors of a JSON file's parts. Null for plain text.
+  final Map<String, TextStyle>? json;
+
   @override
   bool operator ==(Object other) =>
       other is _Look &&
@@ -448,10 +424,11 @@ class _Look {
       other.selection == selection &&
       other.hit == hit &&
       other.caret == caret &&
-      other.thumb == thumb;
+      other.thumb == thumb &&
+      mapEquals(other.json, json);
 
   @override
-  int get hashCode => Object.hash(text, number, numberNow, line, selection, hit, caret, thumb);
+  int get hashCode => Object.hash(text, number, numberNow, line, selection, hit, caret, thumb, json?.length);
 }
 
 class _BigView extends LeafRenderObjectWidget {
@@ -644,7 +621,8 @@ class _RenderBigView extends RenderBox {
   // ---- layout
 
   /// Laid out lines by their text: a log says the same thing many times.
-  final Map<String, TextPainter> _texts = {};
+  /// The colors of JSON also depend on whether the text starts its line.
+  final Map<(String, bool), TextPainter> _texts = {};
   final Map<int, TextPainter> _numbers = {};
   List<_Row> _rows = const [];
 
@@ -656,11 +634,15 @@ class _RenderBigView extends RenderBox {
   /// Where the cursor is drawn, for the system's input method.
   Rect? caretRect;
 
-  TextPainter _paragraph(String text, TextStyle style) => TextPainter(
-    text: TextSpan(text: text, style: style),
-    textDirection: TextDirection.ltr,
-    maxLines: 1,
-  )..layout();
+  TextPainter _paragraph(String text, TextStyle style) => _laidOut(TextSpan(text: text, style: style));
+
+  /// A line of the file, or the part of it from somewhere inside.
+  TextPainter _line(String text, {required bool cut}) => switch (_look.json) {
+    final json? => _laidOut(jsonSpan(text, style: _look.text, theme: json, cut: cut)),
+    null => _paragraph(text, _look.text),
+  };
+
+  static TextPainter _laidOut(TextSpan text) => TextPainter(text: text, textDirection: TextDirection.ltr, maxLines: 1)..layout();
 
   @override
   bool get sizedByParent => true;
@@ -723,20 +705,21 @@ class _RenderBigView extends RenderBox {
     _take = (_textWidth / _cell).ceil();
     final rows = bg.bigRows(id: doc.id, first: first, count: count, skip: _skip, take: _take, query: doc.finding);
     var maxX = 0.0;
-    final keep = <String>{};
+    final keep = <(String, bool)>{};
     _rows = [
       for (final row in rows)
         _Row(row, () {
-          keep.add(row.text);
-          final text = _texts[row.text] ??= _paragraph(row.text, _look.text);
+          final cut = _look.json != null && row.skip > 0;
+          keep.add((row.text, cut));
+          final text = _texts[(row.text, cut)] ??= _line(row.text, cut: cut);
           maxX = math.max(maxX, row.skip * _cell + text.width + _cell * 4 - _textWidth);
           return text;
         }()),
     ];
     // Lines that scrolled away are let go, but for a few that may come back.
     if (_texts.length > 600) {
-      _texts.removeWhere((text, painter) {
-        if (keep.contains(text)) return false;
+      _texts.removeWhere((line, painter) {
+        if (keep.contains(line)) return false;
         painter.dispose();
         return true;
       });

@@ -9,13 +9,17 @@ import 'editor.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `big_keep`, `change`, `kept`, `search_done`, `search`, `signed`, `small`, `state`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
 BigState? bigState({required int id}) => RustLib.instance.api.crateApiBigBigState(id: id);
+
+/// Whether a query can be looked for. False for a pattern that is not valid.
+bool bigQueryOk({required BigQuery query}) => RustLib.instance.api.crateApiBigBigQueryOk(query: query);
 
 /// The lines from `first` on, `count` of them at most. `skip` columns are
 /// off screen to the left and `take` fit across; `query` is what the find
 /// bar looks for.
-List<BigRow> bigRows({required int id, required int first, required int count, required int skip, required int take, String? query}) =>
+List<BigRow> bigRows({required int id, required int first, required int count, required int skip, required int take, BigQuery? query}) =>
     RustLib.instance.api.crateApiBigBigRows(id: id, first: first, count: count, skip: skip, take: take, query: query);
 
 /// Moves the cursor as a key does. With `select` the selection grows.
@@ -66,11 +70,22 @@ String? bigSelectedLine({required int id}) => RustLib.instance.api.crateApiBigBi
 /// A `fresh` query starts from where the selection starts, so typing more
 /// of a word stays on the same match. True when one was found. None when
 /// stopped with [`big_search_stop`], which `run` names it for.
-Future<bool?> bigFind({required int id, required int run, required String query, required bool forward, required bool fresh}) =>
+Future<bool?> bigFind({required int id, required int run, required BigQuery query, required bool forward, required bool fresh}) =>
     RustLib.instance.api.crateApiBigBigFind(id: id, run: run, query: query, forward: forward, fresh: fresh);
 
 /// How many matches of `query` the whole text has. None when stopped.
-Future<int?> bigCount({required int id, required int run, required String query}) => RustLib.instance.api.crateApiBigBigCount(id: id, run: run, query: query);
+Future<int?> bigCount({required int id, required int run, required BigQuery query}) => RustLib.instance.api.crateApiBigBigCount(id: id, run: run, query: query);
+
+/// Puts `new` in place of the match that is selected. Nothing changes when
+/// what is selected is no match.
+BigState? bigReplace({required int id, required BigQuery query, required String new_}) =>
+    RustLib.instance.api.crateApiBigBigReplace(id: id, query: query, new_: new_);
+
+/// Puts `new` in place of every match of `query`, as one change to undo,
+/// and says how many there were. None when stopped, or when the text
+/// changed while it ran.
+Future<int?> bigReplaceAll({required int id, required int run, required BigQuery query, required String new_}) =>
+    RustLib.instance.api.crateApiBigBigReplaceAll(id: id, run: run, query: query, new_: new_);
 
 /// Tells a running search to stop.
 void bigSearchStop({required int run}) => RustLib.instance.api.crateApiBigBigSearchStop(run: run);
@@ -103,6 +118,27 @@ enum BigDelete {
 
 /// Where the cursor can go with a key.
 enum BigMove { left, right, wordLeft, wordRight, lineStart, lineEnd, up, down, pageUp, pageDown, start, end }
+
+/// What the find bar looks for.
+class BigQuery {
+  final String text;
+
+  /// Capital and small letters are not the same.
+  final bool matchCase;
+
+  /// `text` is a regular expression.
+  final bool pattern;
+
+  const BigQuery({required this.text, required this.matchCase, required this.pattern});
+
+  @override
+  int get hashCode => text.hashCode ^ matchCase.hashCode ^ pattern.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BigQuery && runtimeType == other.runtimeType && text == other.text && matchCase == other.matchCase && pattern == other.pattern;
+}
 
 /// One line as the screen shows it. Places in `text` are in UTF-16 units,
 /// as the app counts them.

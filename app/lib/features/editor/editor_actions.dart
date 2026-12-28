@@ -125,8 +125,10 @@ Future<bool> openInEditor(
   }
   ed.FileDoc doc;
   var asRoot = false;
+  final scratch = disk == 0 && ed.editorIsScratch(path: path);
+  final kind = textKind(scratch ? null : detectLanguage(path));
   try {
-    doc = await ed.editorRead(disk: disk, path: path, sudo: false);
+    doc = await ed.editorRead(disk: disk, path: path, kind: kind, sudo: false);
   } on Object catch (e) {
     if (quiet) return false;
     if (refusalKind(e) != 'denied') {
@@ -144,7 +146,7 @@ Future<bool> openInEditor(
     );
     if (!yes) return false;
     try {
-      final read = await _asRoot((password) => ed.editorRead(disk: disk, path: path, sudo: true, password: password));
+      final read = await _asRoot((password) => ed.editorRead(disk: disk, path: path, kind: kind, sudo: true, password: password));
       if (read == null) return false;
       doc = read;
       asRoot = true;
@@ -159,15 +161,7 @@ Future<bool> openInEditor(
     group.show(late);
     return true;
   }
-  final file = EditorFile(
-    path: path,
-    disk: disk,
-    place: place,
-    text: doc.text,
-    big: doc.big,
-    asRoot: asRoot,
-    scratch: disk == 0 && ed.editorIsScratch(path: path),
-  );
+  final file = EditorFile(path: path, disk: disk, place: place, text: doc.text, big: doc.big, asRoot: asRoot, scratch: scratch);
   group.add(file);
   if (line != null) file.goToLine(line);
   return true;
@@ -339,7 +333,7 @@ List<MenuEntry> textMenu(EditorFile file, {(int, int)? at}) {
     ],
     MenuEntry('Cut', hint: os.appShortcutLabel('X'), onTap: !selected ? null : (big == null ? code.cut : big.cut)),
     MenuEntry('Copy', hint: os.appShortcutLabel('C'), onTap: !selected ? null : (big == null ? code.copy : big.copy)),
-    MenuEntry('Paste', hint: os.appShortcutLabel('V'), onTap: big == null ? code.paste : big.paste),
+    MenuEntry('Paste', hint: os.appShortcutLabel('V'), onTap: () => pasteInto(file)),
     MenuEntry.divider,
     MenuEntry('Select All', hint: os.appShortcutLabel('A'), onTap: big == null ? code.selectAll : big.selectAll),
     MenuEntry.divider,
@@ -415,23 +409,56 @@ Future<void> runTool(EditorFile file, ed.TextTool tool, String label, {bool whol
     }
     return doc.refresh(reveal: Reveal.cursor);
   }
+  whole = whole || file.code.selection.isCollapsed;
+  final made = await _workOut(file, label, whole: whole, tool: tool);
+  if (made != null) _replace(file.code, made, whole: whole);
+}
+
+/// Pastes into a file. A long text may be too much for the code editor: the
+/// file then goes on in the one for big files.
+Future<void> pasteInto(EditorFile file) async {
+  if (file.bigDoc case final doc?) return doc.paste();
+  final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+  if (text == null || text.isEmpty || file.big) return;
+  final put = text.length < 10000 ? text : await _workOut(file, 'Paste', paste: text);
+  if (put != null) file.code.replaceSelection(put);
+}
+
+/// Has the core work out a change to the picked text, or to the whole file,
+/// away from the screen. Gives what to put there. Null when there is nothing
+/// to put: it changes nothing, it didn't work, or it made the file too much
+/// for the code editor, and the one for big files shows it already.
+Future<String?> _workOut(EditorFile file, String label, {bool whole = false, ed.TextTool? tool, String paste = ''}) async {
+  void cant(String why) => core.notes.show("$label didn't work. $why", bad: true);
   final code = file.code;
-  whole = whole || code.selection.isCollapsed;
-  final before = code.codeLines;
-  final text = whole ? code.text : code.selectedText;
-  final String made;
+  final before = code.codeLines, picked = code.selection;
+  ed.EditSpot spot(CodeLinePosition at) => ed.EditSpot(line: code.index2lineIndex(at.index), at: at.offset);
+  final from = whole ? null : spot(picked.start), to = whole ? null : spot(picked.end), cursor = spot(picked.extent);
+  final ed.CodeChanged made;
   try {
-    made = await ed.editorTool(tool: tool, text: text);
+    made = await ed.editorChange(
+      change: ed.CodeChange(
+        text: await file.withEndings(code.text),
+        from: from,
+        to: to,
+        cursor: cursor,
+        tool: tool,
+        paste: paste,
+        kind: textKind(file.lang),
+        dirty: file.dirty,
+      ),
+    );
   } on Object catch (e) {
-    core.notes.show("$label didn't work. ${sayError(e)}", bad: true);
-    return;
+    cant(sayError(e));
+    return null;
   }
-  if (!identical(code.codeLines, before)) {
-    core.notes.show("$label didn't work. The file changed while it ran. Try again.", bad: true);
-    return;
+  if (file.gone || file.big || !identical(code.codeLines, before)) {
+    if (made.big case final id?) bg.bigClose(id: id);
+    if (!file.gone) cant('The file changed while it ran. Try again.');
+    return null;
   }
-  if (made == text) return;
-  _replace(code, made, whole: whole);
+  if (made.big case final id?) file.goBig(id);
+  return made.text;
 }
 
 /// Puts `made` in place of the picked text, or of the whole file, as one

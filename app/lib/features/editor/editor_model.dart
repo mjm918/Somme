@@ -9,6 +9,7 @@ import '../../src/rust/api/app.dart' as api;
 import '../../src/rust/api/big.dart' as bg;
 import '../../src/rust/api/editor.dart' as ed;
 import 'big_model.dart';
+import 'code_find.dart';
 import 'code_help.dart';
 import 'languages.dart';
 
@@ -24,29 +25,31 @@ enum MdView {
   preview,
 }
 
+/// What the core calls a text in `lang`, to know how much of it is too much
+/// for the code editor.
+ed.TextKind textKind(Lang? lang) => switch (lang?.id) {
+  null || 'json' => ed.TextKind.plain,
+  'markdown' => ed.TextKind.markdown,
+  _ => ed.TextKind.code,
+};
+
 /// One file open in an editor: where it is, its text, and whether the text
 /// has changes not saved yet.
 class EditorFile extends ChangeNotifier {
-  EditorFile({required this.path, required this.disk, required this.place, required String text, required this.asRoot, required this.scratch, int? big})
-    : big = big != null {
+  EditorFile({required this.path, required this.disk, required this.place, required String text, required this.asRoot, required this.scratch, int? big}) {
     // The editor ends every line the same way. A file that mixes endings
     // keeps its text as read, so the lines nobody touched keep their own.
     final cr = text.contains('\r');
     final lineBreak = text.contains('\r\n') ? TextLineBreak.crlf : (cr ? TextLineBreak.cr : TextLineBreak.lf);
-    if (cr && !this.big && ed.editorMixedEndings(text: text)) _asRead = text;
+    if (cr && big == null && ed.editorMixedEndings(text: text)) _asRead = text;
     code = CodeLineEditingController.fromText(text, CodeLineOptions(lineBreak: lineBreak, indentSize: _indentOf(text)));
-    find = CodeFindController(code);
+    find = CodeFind(code);
     _saved = code.codeLines;
     _seen = _saved;
-    lang = this.big || scratch ? null : detectLanguage(path);
+    lang = big != null || scratch ? null : detectLanguage(path);
     if (isMarkdown) _view = lastMdView;
     code.addListener(_changed);
-    if (big != null) {
-      final doc = BigDoc(big, focus: focus);
-      bigDoc = doc;
-      _bigChanges = doc.state.changes;
-      doc.addListener(_bigChanged);
-    }
+    if (big != null) _takeBig(big);
     _blameOn = core.settings.flag('lineBlame');
     core.settings.addListener(_settingsChanged);
     blameSoon(Duration.zero);
@@ -67,13 +70,41 @@ class EditorFile extends ChangeNotifier {
   /// The server's name. Null on this computer.
   final String? place;
 
-  /// Too big or too long for the code editor: plain text that stays in
-  /// the core.
-  final bool big;
+  /// Too big or too long for the code editor: the text stays in the core.
+  bool get big => bigDoc != null;
 
   /// The text of a big file, and where its cursor is.
   BigDoc? bigDoc;
   int _bigChanges = 0;
+
+  void _takeBig(int id) {
+    final doc = bigDoc = BigDoc(id, focus: focus);
+    _bigChanges = doc.state.changes;
+    doc.addListener(_bigChanged);
+  }
+
+  /// Goes on in the editor for big files, after a change that made the file
+  /// too much for the code editor. `id` is its text, changed, in the core.
+  void goBig(int id) {
+    if (big) return;
+    find.close();
+    _takeBig(id);
+    lang = null;
+    // The big editor has the text now. There is no code help for it.
+    code
+      ..text = ''
+      ..clearHistory();
+    _saved = _seen = code.codeLines;
+    _asRead = null;
+    final had = help;
+    help = null;
+    // Its widgets are still on screen for this frame.
+    if (had != null) WidgetsBinding.instance.addPostFrameCallback((_) => had.dispose());
+    blameSoon(Duration.zero);
+    _edited();
+    _setDirty(bigDoc!.state.dirty);
+    _tell();
+  }
 
   /// Read with sudo, so it is saved the same way.
   bool asRoot;
@@ -84,7 +115,7 @@ class EditorFile extends ChangeNotifier {
   Lang? lang;
 
   late final CodeLineEditingController code;
-  late final CodeFindController find;
+  late final CodeFind find;
   final scroll = CodeScrollController();
   final focus = FocusNode(debugLabel: 'editor');
 
@@ -148,6 +179,9 @@ class EditorFile extends ChangeNotifier {
   /// whether it has changes. The file itself rings far more often, with
   /// every move of the cursor.
   final marks = ValueNotifier<int>(0);
+
+  /// It was closed.
+  bool get gone => _gone;
 
   bool get dirty => _dirty;
 
@@ -296,30 +330,41 @@ class EditorFile extends ChangeNotifier {
 
   /// How many spaces one step of indent is, as the file itself does it.
   static int _indentOf(String text) {
-    var seen = 0;
-    for (final line in text.split('\n')) {
-      if (seen++ > 400) break;
-      if (!line.startsWith(' ')) continue;
-      final spaces = line.length - line.trimLeft().length;
+    // The first lines tell, however long the file is.
+    for (var seen = 0, start = 0; seen <= 400 && start < text.length; seen++) {
+      var at = start;
+      while (at < text.length && text.codeUnitAt(at) == 0x20) {
+        at++;
+      }
+      final spaces = at - start;
       if (spaces == 2 || spaces == 4 || spaces == 8) return spaces;
+      final end = text.indexOf('\n', at);
+      if (end < 0) break;
+      start = end + 1;
     }
     return 4;
   }
 
-  void _changed() {
-    final now = code.codeLines;
-    // The cursor moved, the text did not.
-    if (identical(now, _seen)) return _tell();
-    _seen = now;
-    _setDirty(!now.equals(_saved));
-    // A file that is saved nowhere keeps its text by itself.
+  /// The text changed: writes it down when it is saved nowhere, and asks
+  /// jq again.
+  void _edited() {
     if (scratch) {
       _edits++;
       _keep?.cancel();
       _keep = Timer(const Duration(milliseconds: 800), keepScratch);
     }
-    blameSoon();
     _jq?.textChanged();
+  }
+
+  void _changed() {
+    if (big) return;
+    final now = code.codeLines;
+    // The cursor moved, the text did not.
+    if (identical(now, _seen)) return _tell();
+    _seen = now;
+    _setDirty(!now.equals(_saved));
+    blameSoon();
+    _edited();
     _tell();
   }
 
@@ -329,12 +374,7 @@ class EditorFile extends ChangeNotifier {
     _setDirty(state.dirty);
     if (state.changes != _bigChanges) {
       _bigChanges = state.changes;
-      if (scratch) {
-        _edits++;
-        _keep?.cancel();
-        _keep = Timer(const Duration(milliseconds: 800), keepScratch);
-      }
-      _jq?.textChanged();
+      _edited();
     }
     _tell();
   }
