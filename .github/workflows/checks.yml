@@ -77,6 +77,9 @@ jobs:
           cache: true
 
       - name: Test the core
+        # Its real shell has to be zsh too, see "Test the app".
+        env:
+          SHELL: /bin/zsh
         run: cargo test --locked -p somme-core --lib
 
       - name: Check the app's code
