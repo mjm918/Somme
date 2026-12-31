@@ -1,0 +1,22 @@
+PODS:
+  - Flutter (1.0.0)
+  - rust_lib_somme (0.0.1):
+    - Flutter
+
+DEPENDENCIES:
+  - Flutter (from `Flutter`)
+  - rust_lib_somme (from `.symlinks/plugins/rust_lib_somme/ios`)
+
+EXTERNAL SOURCES:
+  Flutter:
+    :path: Flutter
+  rust_lib_somme:
+    :path: ".symlinks/plugins/rust_lib_somme/ios"
+
+SPEC CHECKSUMS:
+  Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
+  rust_lib_somme: 3d75f4e094d57a6d9c45e38dbf72af22a55974c3
+
+PODFILE CHECKSUM: 86216652a374b3ddfbd12101d7869067b633a6d7
+
+COCOAPODS: 1.16.2

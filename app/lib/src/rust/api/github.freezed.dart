@@ -290,7 +290,7 @@ as String,
 
 
 class GhEvent_Review extends GhEvent {
-  const GhEvent_Review({required this.id, required this.author, required this.state, required this.body, required this.at, required final  List<GhLineComment> comments}): _comments = comments,super._();
+  const GhEvent_Review({required this.id, required this.author, required this.state, required this.body, required this.at, required  List<GhLineComment> comments}): _comments = comments,super._();
   
 
  final  int id;

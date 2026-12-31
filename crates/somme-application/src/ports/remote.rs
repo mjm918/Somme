@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use somme_domain::ForwardKind;
 use zeroize::Zeroizing;
 
-use crate::ports::{HostKeyVerifier, OutputSink, Prompter, TermSize, Terminal};
+use crate::ports::{HostKeyVerifier, OutputSink, Prompter, ServerShell, Terminal};
 
 #[derive(Debug, thiserror::Error)]
 pub enum GatewayError {
@@ -24,6 +24,9 @@ pub enum GatewayError {
     Connection(String),
     #[error("session error: {0}")]
     Session(String),
+    /// A shell to go on with is not there any more.
+    #[error("That terminal has ended.")]
+    Ended,
     #[error("file transfer error: {0}")]
     Transfer(String),
     #[error("invalid key: {0}")]
@@ -51,6 +54,13 @@ pub struct Endpoint {
     pub username: String,
     pub password: Option<Zeroizing<String>>,
     pub keys: Vec<KeyCredential>,
+}
+
+impl Endpoint {
+    /// Names this account on this server, as `user@host:port`.
+    pub fn address(&self) -> String {
+        format!("{}@{}:{}", self.username, self.host, self.port)
+    }
 }
 
 /// How FTP is kept private, if it is.
@@ -135,6 +145,8 @@ pub enum RootChange<'a> {
     Mkdir { path: &'a str },
     /// A new empty file, owned like the folder it is in. Refuses a name that is taken.
     Create { path: &'a str },
+    /// A folder goes with everything in it. Refuses a `to` that is there already.
+    Copy { from: &'a str, to: &'a str },
     /// `mode` like `0o755`. With `recursive`, everything inside a folder too.
     Chmod { path: &'a str, mode: u32, recursive: bool },
     /// Copies a file of this computer to `remote`. A file already there keeps
@@ -194,6 +206,12 @@ pub trait RemoteFs: Send + Sync {
     fn has_sudo(&self) -> bool {
         false
     }
+    /// Copies a file, or a folder with everything in it, on the server
+    /// itself. Refuses a `to` that is there already.
+    async fn copy(&self, from: &str, to: &str) -> Result<(), GatewayError> {
+        let _ = (from, to);
+        Err(GatewayError::Session("this server can't copy files by itself".into()))
+    }
     /// Makes a change as root, with sudo. `password` is the user's sudo
     /// password, for when sudo asks for one. `progress` hears about an upload.
     async fn as_root(&self, change: RootChange<'_>, password: Option<&str>, progress: Option<Progress>) -> Result<(), GatewayError> {
@@ -204,6 +222,12 @@ pub trait RemoteFs: Send + Sync {
     async fn stat(&self, path: &str) -> Result<RemoteEntry, GatewayError>;
     /// A file's bytes. Files over `limit` bytes are refused.
     async fn read(&self, path: &str, limit: u64) -> Result<Vec<u8>, GatewayError>;
+    /// [`RemoteFs::read`], telling `progress` how far it got where that is
+    /// known. It stops when `progress` says false.
+    async fn read_with(&self, path: &str, limit: u64, progress: Progress) -> Result<Vec<u8>, GatewayError> {
+        let _ = progress;
+        self.read(path, limit).await
+    }
     /// Replaces a file's contents, making the file when it is missing.
     async fn write(&self, path: &str, data: &[u8]) -> Result<(), GatewayError>;
     /// [`RemoteFs::read`] as root, with sudo. `password` is the user's sudo
@@ -241,18 +265,17 @@ pub trait Tunnel: Send + Sync {
 
 #[async_trait]
 pub trait SshGateway: Send + Sync {
-    /// Starts the login shell. `marks` is the secret for Somme's shell hooks,
-    /// loaded when the server's shell can take them. With `root`, the shell
-    /// is root's: the server's `sudo` asks for the password in the terminal.
+    /// Starts the login shell, or goes on with one the server holds.
     async fn shell(
         &self,
         plan: ConnectPlan,
         ctx: ConnectContext,
-        size: TermSize,
-        marks: Option<&str>,
-        root: bool,
+        shell: ServerShell<'_>,
         sink: Arc<dyn OutputSink>,
     ) -> Result<Arc<dyn Terminal>, GatewayError>;
+
+    /// Ends a shell the server holds, by the name [`Terminal::kept`] gave.
+    async fn end_kept(&self, plan: ConnectPlan, ctx: ConnectContext, kept: &str) -> Result<(), GatewayError>;
 
     async fn sftp(
         &self,

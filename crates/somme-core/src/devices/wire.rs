@@ -10,7 +10,8 @@
 //! Instead of [`Hello`], [`Tabs`] asks which terminals are open there, and
 //! [`Join`] asks for one of those. After a yes to that, the screen's bytes
 //! carry marks of their own: see `terminal::session::share`. Somme 0.7.9 and
-//! older know neither, and hang up.
+//! older know neither, and hang up. [`Kind::News`] follows what goes on there,
+//! for a phone: see `news`. Somme 0.9.0 and older hang up on that.
 
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -47,6 +48,12 @@ pub enum Kind {
     TabList = 11,
     /// Let me into one of them, as [`Join`].
     Join = 12,
+    /// What goes on there, now and after each change? See `news`.
+    News = 13,
+    /// All that goes on, as `news::News`.
+    NewsList = 14,
+    /// The user's word on some of it, as `news::Say`. Answered with an [`Answer`].
+    Say = 15,
 }
 
 impl Kind {
@@ -64,6 +71,9 @@ impl Kind {
             10 => Self::Tabs,
             11 => Self::TabList,
             12 => Self::Join,
+            13 => Self::News,
+            14 => Self::NewsList,
+            15 => Self::Say,
             _ => return None,
         })
     }

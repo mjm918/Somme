@@ -9,6 +9,7 @@ use futures::StreamExt as _;
 use somme_application::dto::VaultStatus;
 use somme_application::ports::{PromptAnswer, PromptKind, SyncState};
 use somme_application::AppError;
+use somme_core::phone::PHONE;
 use somme_core::runtime;
 use somme_core::services::{BackendEvent, Services};
 use somme_core::settings::SettingsStore;
@@ -94,6 +95,10 @@ pub enum PromptKindDto {
     /// Another computer of the same account asks to open a terminal here.
     /// Reply `Accept` for this once, `Answers(["always"])` for good.
     Device { name: String, os: String, tabs: bool },
+    /// Whether this server may hold on to terminals while Somme is away. For
+    /// that Somme puts a small program there. Reply `Accept` for yes,
+    /// `Answers(["never"])` for no, and `Cancel` for not this time.
+    Keep { host: String },
 }
 
 impl From<PromptKind> for PromptKindDto {
@@ -110,6 +115,7 @@ impl From<PromptKind> for PromptKindDto {
                 Self::HostKey { host, port, key_type, fingerprint, previous_fingerprint }
             }
             PromptKind::Device { name, os, tabs } => Self::Device { name, os, tabs },
+            PromptKind::Keep { host } => Self::Keep { host },
         }
     }
 }
@@ -142,6 +148,9 @@ pub enum AppEvent {
     /// The user's other computers, or their terminals here, changed: ask
     /// `devices_now` again.
     DevicesChanged,
+    /// On a phone: show this page inside the app, as to sign in with GitHub.
+    /// None: the page is done, close it.
+    OpenPage { url: Option<String> },
 }
 
 pub struct StartInfo {
@@ -170,13 +179,18 @@ pub async fn start(test_dir: Option<String>) -> Result<StartInfo, ApiError> {
         if let Some(dir) = &test_dir {
             somme_core::services::use_test_folder(std::path::PathBuf::from(dir));
         }
-        // Before the database opens, so only one Somme has it.
-        let claimed = runtime::handle().spawn_blocking(somme_core::mcp::claim).await.unwrap_or(false);
+        // Before the database opens, so only one Somme has it. A phone runs
+        // one Somme anyway, and has no background service.
+        let claimed = PHONE || runtime::handle().spawn_blocking(somme_core::mcp::claim).await.unwrap_or(false);
         let services = Arc::new(match test_dir {
             Some(dir) => run(Services::build_at(std::path::PathBuf::from(dir), true, events_tx)).await?,
             None => run(Services::build(events_tx)).await?,
         });
         let settings = Arc::new(SettingsStore::load(&services.data_dir));
+        // A phone puts Somme to sleep whenever it is not looked at.
+        if somme_core::phone::PHONE {
+            services.sessions.set_keeps(settings.clone());
+        }
         apply_terminal_theme(&settings, None, true);
         if state::set_app(App::new(services, settings)) {
             runtime::handle().spawn(async move {
@@ -185,12 +199,17 @@ pub async fn start(test_dir: Option<String>) -> Result<StartInfo, ApiError> {
                 }
             });
             if let Ok(app) = state::app() {
-                super::agents::start(app);
-                super::automations::start(app);
-                super::update::start(app);
-                super::voice::start(app);
+                if PHONE {
+                    somme_core::show_pages(|page| state::events().send(AppEvent::OpenPage { url: page.map(ToOwned::to_owned) }));
+                } else {
+                    super::agents::start(app);
+                    super::automations::start(app);
+                    super::update::start(app);
+                    super::voice::start(app);
+                    super::news::start(app);
+                    app.services.devices.set_tabs(super::devices::open_tabs());
+                }
                 super::settings::start(app);
-                app.services.devices.set_tabs(super::devices::open_tabs());
             }
             // The background service kept the database: take it over once
             // it lets go, so sync and the schedules start here then.
@@ -334,6 +353,14 @@ pub async fn vault_merge_previous(password: String) -> Result<MergeDto, ApiError
 pub async fn vault_lock() -> Result<VaultStatusDto, ApiError> {
     let vault = state::app()?.services.vault.clone();
     Ok(run(async move { vault.lock().await }).await?.into())
+}
+
+/// Closes the vault and keeps what the system holds for it, so
+/// `vault_status` opens it again with a face or a finger. For a phone that
+/// was put away for a while.
+pub async fn vault_rest() -> Result<VaultStatusDto, ApiError> {
+    let vault = state::app()?.services.vault.clone();
+    Ok(run(async move { vault.rest().await }).await?.into())
 }
 
 // ---------------------------------------------------------------- prompts

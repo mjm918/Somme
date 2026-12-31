@@ -21,7 +21,7 @@ use super::{DIAL_TIME, Device, Devices};
 const ANSWER_TIME: Duration = Duration::from_secs(330);
 
 /// How long it may take when nobody there is asked.
-const QUIET_TIME: Duration = Duration::from_secs(15);
+pub(super) const QUIET_TIME: Duration = Duration::from_secs(15);
 
 /// What another computer says about the terminals open there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,24 +75,24 @@ impl Terminal for DeviceTerminal {
     }
 }
 
-fn fail(why: impl Into<String>) -> GatewayError {
+pub(super) fn fail(why: impl Into<String>) -> GatewayError {
     GatewayError::Connection(why.into())
 }
 
 /// A link to another computer that asked for something, and its answer.
-struct Asked {
-    known: Device,
-    link: Connection,
-    send: SendStream,
-    recv: RecvStream,
-    kind: Kind,
-    body: Vec<u8>,
+pub(super) struct Asked {
+    pub(super) known: Device,
+    pub(super) link: Connection,
+    pub(super) send: SendStream,
+    pub(super) recv: RecvStream,
+    pub(super) kind: Kind,
+    pub(super) body: Vec<u8>,
 }
 
 impl Devices {
     /// Reaches another computer, asks it for something and waits for what
     /// it says.
-    async fn ask<T: serde::Serialize>(&self, device: &str, kind: Kind, ask: &T, wait: Duration) -> Result<Asked, GatewayError> {
+    pub(super) async fn ask<T: serde::Serialize>(&self, device: &str, kind: Kind, ask: &T, wait: Duration) -> Result<Asked, GatewayError> {
         // Only to a computer whose seal opened here, so a name written into
         // the account by someone else leads nowhere.
         let known = self

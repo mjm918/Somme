@@ -36,6 +36,10 @@ pub enum PromptKind {
         /// It wants the terminals open here, not a new one.
         tabs: bool,
     },
+    /// Whether this server may hold on to terminals while Somme is away. For
+    /// that Somme puts a small program there. `Accept` says yes, `Answers`
+    /// with `["never"]` no for good, and `Cancel` not this time.
+    Keep { host: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

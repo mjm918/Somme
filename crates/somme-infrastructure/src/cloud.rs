@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use somme_application::ports::{
-    CloudAccounts, CloudError, CloudProfile, CloudSession, GatewayError, GitHubAccess, SessionStore, SyncCredentials,
+    About, CloudAccounts, CloudAlert, CloudError, CloudProfile, CloudSession, GatewayError, GitHubAccess, PhoneAlerts, SessionStore, SyncCredentials,
 };
 use somme_domain::now;
 use tokio::sync::Mutex;
@@ -14,9 +14,10 @@ use zeroize::Zeroizing;
 
 use crate::db::TokenSource;
 use crate::github_login;
+use crate::browser;
 use crate::keystore::KeyringStore;
 
-const SESSION_USER: &str = "cloud-session";
+pub(crate) const SESSION_USER: &str = "cloud-session";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const REFRESH_MARGIN_MS: i64 = 5 * 60 * 1000;
 /// The hosted Somme Cloud. Set `SOMME_CLOUD_URL` to use a local one.
@@ -94,6 +95,13 @@ fn unreachable(err: impl std::fmt::Display) -> CloudError {
     CloudError::Unreachable(err.to_string())
 }
 
+/// Has the user sign in on GitHub's page, which closes with the answer.
+async fn ask_github(client_id: &str, scope: Option<&str>) -> Result<github_login::Grant, CloudError> {
+    let grant = github_login::sign_in(client_id, scope, browser::open).await;
+    browser::done();
+    grant
+}
+
 impl HttpCloudClient {
     pub fn new(base: &str) -> Result<Self, CloudError> {
         Ok(Self {
@@ -120,6 +128,17 @@ impl HttpCloudClient {
         }
     }
 
+    /// Asks about alerts. An older Somme Cloud knows nothing of them.
+    async fn ask(&self, request: reqwest::RequestBuilder, session: &CloudSession) -> Result<reqwest::Response, CloudError> {
+        let response = request.bearer_auth(session.token.as_str()).send().await.map_err(unreachable)?;
+        match response.status() {
+            StatusCode::UNAUTHORIZED => Err(CloudError::SessionExpired),
+            StatusCode::NOT_FOUND => Err(CloudError::Rejected("Somme's server can't send alerts yet.".into())),
+            status if !status.is_success() => Err(Self::rejection(response).await),
+            _ => Ok(response),
+        }
+    }
+
     /// Somme's GitHub app, as the cloud names it.
     async fn github_config(&self) -> Result<GitHubConfig, CloudError> {
         let response = self
@@ -139,7 +158,7 @@ impl HttpCloudClient {
 impl CloudAccounts for HttpCloudClient {
     async fn sign_in_with_github(&self) -> Result<CloudSession, CloudError> {
         let config = self.github_config().await?;
-        let grant = github_login::sign_in(&config.client_id, None, |page: &str| open::that_detached(page)).await?;
+        let grant = ask_github(&config.client_id, None).await?;
         let response = self
             .http
             .post(format!("{}/v1/sessions/github", self.base))
@@ -205,7 +224,7 @@ impl CloudAccounts for HttpCloudClient {
     async fn github_access(&self, session: &CloudSession) -> Result<GitHubAccess, CloudError> {
         let config = self.github_config().await?;
         let grant =
-            github_login::sign_in(&config.client_id, Some(REPO_SCOPE), |page: &str| open::that_detached(page)).await?;
+            ask_github(&config.client_id, Some(REPO_SCOPE)).await?;
         let response = self
             .http
             .post(format!("{}/v1/github/token", self.base))
@@ -253,6 +272,35 @@ impl CloudAccounts for HttpCloudClient {
             return Err(CloudError::Rejected("Somme Cloud sent a strange GitHub app id".into()));
         }
         Ok(format!("https://github.com/settings/connections/applications/{id}"))
+    }
+
+    async fn alert(&self, session: &CloudSession, alert: &CloudAlert) -> Result<usize, CloudError> {
+        #[derive(Deserialize)]
+        struct Told {
+            phones: usize,
+        }
+        let about = match alert.about {
+            About::Ask => "ask",
+            About::Failed => "failed",
+            About::Ended => "ended",
+        };
+        let body = serde_json::json!({ "about": about, "name": alert.name, "on": alert.on, "seconds": alert.seconds });
+        let response = self.ask(self.http.post(format!("{}/v1/alerts", self.base)).json(&body), session).await?;
+        Ok(response.json::<Told>().await.map_err(unreachable)?.phones)
+    }
+
+    async fn keep_phone(&self, session: &CloudSession, phone: &PhoneAlerts) -> Result<(), CloudError> {
+        let body = serde_json::json!({
+            "token": phone.token, "trial": phone.trial, "asks": phone.asks, "fails": phone.fails, "endsAfter": phone.ends_after,
+        });
+        self.ask(self.http.put(format!("{}/v1/phones", self.base)).json(&body), session).await?;
+        Ok(())
+    }
+
+    async fn forget_phone(&self, session: &CloudSession, token: &str) -> Result<(), CloudError> {
+        let body = serde_json::json!({ "token": token });
+        self.ask(self.http.delete(format!("{}/v1/phones", self.base)).json(&body), session).await?;
+        Ok(())
     }
 
     async fn avatar(&self, url: &str) -> Result<Vec<u8>, CloudError> {

@@ -199,6 +199,16 @@ pub async fn files_rename(place: Place, from: String, to: String, as_root: Optio
     run(async move { endpoint.rename(&services, &from, &to, sudo.as_ref()).await }).await.map_err(|err| refused(err, endpoint, root))
 }
 
+/// Copies a file, or a folder with everything in it, on a server. It stays
+/// there: nothing goes through this device. Refuses a name that is taken.
+pub async fn files_copy(place: Place, from: String, to: String, as_root: Option<AsRoot>) -> Result<(), ApiError> {
+    let services = state::app()?.services.clone();
+    let endpoint = place.endpoint()?;
+    let sudo = sudo_of(as_root);
+    let root = sudo.is_some();
+    run(async move { endpoint.copy(&services, &from, &to, sudo.as_ref()).await }).await.map_err(|err| refused(err, endpoint, root))
+}
+
 /// Deletes a file, or a folder with everything in it. On this computer it
 /// goes to the Trash.
 pub async fn files_remove(place: Place, entry: FileEntry, as_root: Option<AsRoot>) -> Result<(), ApiError> {
@@ -269,7 +279,13 @@ pub async fn files_send(job: u64, file: SendFile, sink: StreamSink<SendEvent>) {
     });
 }
 
+/// Whether files may be copied to or from this device at all.
+pub(crate) fn may_copy() -> Result<(), ApiError> {
+    somme_core::phone::may_copy_files().map_err(|why| ApiError::new("phone", why))
+}
+
 async fn send(file: SendFile, stop: Arc<AtomicBool>, sink: &Arc<StreamSink<SendEvent>>) -> Result<(), ApiError> {
+    may_copy()?;
     let services = state::app()?.services.clone();
     let from = file.from.endpoint()?;
     let to = file.to.endpoint()?;

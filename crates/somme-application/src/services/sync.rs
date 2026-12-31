@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use somme_domain::{
-    Automation, Group, Host, Id, Identity, KnownHost, Note, PortForward, Repository, Sealed, Secret, Snippet,
+    Automation, Board, BoardPart, Group, Host, Id, Identity, KnownHost, Note, PortForward, Repository, Sealed, Secret, Snippet,
     SshKey, VaultRepository,
 };
 use serde::{Deserialize, Serialize};
@@ -12,8 +12,8 @@ use zeroize::{Zeroize as _, Zeroizing};
 use crate::dto::{AccountStatus, MergeReport, SyncStatusView};
 use crate::error::{AppError, AppResult};
 use crate::ports::{
-    CloudAccounts, CloudError, CloudSession, EventPublisher, GatewayError, GitHubAccess, MasterKey, SecretStore, SessionStore,
-    SyncGateway, SyncOutcome, VaultData,
+    CloudAccounts, CloudAlert, CloudError, CloudSession, EventPublisher, GatewayError, GitHubAccess, MasterKey, PhoneAlerts, SecretStore,
+    SessionStore, SyncGateway, SyncOutcome, VaultData,
 };
 use crate::services::VaultService;
 
@@ -101,6 +101,24 @@ impl SyncService {
             previous_key: Mutex::new(None),
             cancel_sign_in: Mutex::new(None),
         }
+    }
+
+    /// Tells the user's phones that something happened here.
+    pub async fn alert(&self, alert: &CloudAlert) -> AppResult<usize> {
+        Ok(self.cloud.alert(&self.session()?, alert).await?)
+    }
+
+    /// Has this phone get alerts, or changes which.
+    pub async fn keep_phone(&self, phone: &PhoneAlerts) -> AppResult<()> {
+        Ok(self.cloud.keep_phone(&self.session()?, phone).await?)
+    }
+
+    pub async fn forget_phone(&self, token: &str) -> AppResult<()> {
+        Ok(self.cloud.forget_phone(&self.session()?, token).await?)
+    }
+
+    fn session(&self) -> AppResult<CloudSession> {
+        Ok(self.sessions.load().ok_or(CloudError::SessionExpired)?)
     }
 
     pub fn status(&self) -> SyncStatusView {
@@ -273,7 +291,18 @@ impl SyncService {
             }
         };
         let key = self.vault.key();
-        if self.gateway.connect(&credentials.url).await? == SyncOutcome::RemoteKept {
+        let outcome = match self.gateway.connect(&credentials.url).await {
+            Ok(outcome) => outcome,
+            Err(err) => {
+                // The account's data is not here: left signed in, it would
+                // look as if it were.
+                if !self.gateway.state().enabled {
+                    self.sessions.clear()?;
+                }
+                return Err(err.into());
+            }
+        };
+        if outcome == SyncOutcome::RemoteKept {
             *self.previous_key.lock().unwrap_or_else(PoisonError::into_inner) = key;
         }
         self.vault.revalidate().await?;
@@ -339,6 +368,24 @@ impl SyncService {
                 lost += 1;
                 None
             }
+        })
+        .await?;
+        added += copy_missing(old, new, |b: &Board| b.id, |mut b: Board| match reseal(&b.document) {
+            Some(document) => {
+                b.document = document;
+                Some(b)
+            }
+            None => {
+                lost += 1;
+                None
+            }
+        })
+        .await?;
+        // A thing whose board could not be opened again goes with it, and is
+        // counted once, as that board.
+        added += copy_missing(old, new, |p: &BoardPart| p.id, |mut p: BoardPart| {
+            p.document = reseal(&p.document)?;
+            Some(p)
         })
         .await?;
         added += copy_missing(old, new, |h: &Host| h.id, |mut h: Host| {

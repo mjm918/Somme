@@ -17,65 +17,38 @@
 //!   memory only, never in a file.
 
 mod client;
-mod server;
 mod start;
-mod tape;
 #[cfg(test)]
 mod tests;
-mod wire;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use somme_application::ports::{PtyGateway as _, ShellOptions};
+use somme_keep::server::{self, Rules};
+
+use crate::pty::NativePtyGateway;
 
 pub use client::KeptPtyGateway;
+pub use somme_keep::Place;
 pub use start::How;
 
 /// The first argument that makes Somme run as a keeper.
 pub const KEEP_ARG: &str = "--keep-shells";
 
-/// Where a keeper of one version is found.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Place {
-    dir: PathBuf,
-    name: String,
-}
-
-impl Place {
-    /// `data_dir` is Somme's data folder, `name` the version.
-    pub fn new(data_dir: &Path, name: &str) -> Self {
-        Self { dir: data_dir.join("shells"), name: name.to_owned() }
-    }
-
-    fn dir(&self) -> &Path {
-        &self.dir
-    }
-
-    fn socket(&self) -> PathBuf {
-        self.dir.join(format!("{}.sock", self.name))
-    }
-
-    fn lock(&self) -> PathBuf {
-        self.dir.join(format!("{}.lock", self.name))
-    }
-
-    /// The keepers that may be there, of any version.
-    fn all(&self) -> Vec<Self> {
-        let mut all: Vec<Self> = std::fs::read_dir(&self.dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|entry| entry.file_name().to_str()?.strip_suffix(".sock").map(|name| Self { dir: self.dir.clone(), name: name.to_owned() }))
-            .collect();
-        all.sort_by(|a, b| a.name.cmp(&b.name));
-        all
-    }
+fn keep(place: &Place) -> std::io::Result<()> {
+    let start: server::Start = Box::new(|ask, sink| {
+        let options = ShellOptions { dir: ask.dir.as_deref().map(Path::new), marks: ask.marks.as_deref(), ..ShellOptions::default() };
+        NativePtyGateway.spawn(ask.size.into(), options, sink)
+    });
+    server::run(place, start, Rules::HERE)
 }
 
 /// `Somme --keep-shells <version>`. Gives the exit code.
 pub fn run(data_dir: &Path, name: &str) -> i32 {
-    if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+')) {
+    if !Place::is_name(name) {
         return 2;
     }
-    match server::run(&Place::new(data_dir, name)) {
+    match keep(&Place::new(data_dir, name)) {
         Ok(()) => 0,
         Err(err) => {
             tracing::error!(%err, "cannot keep shells");

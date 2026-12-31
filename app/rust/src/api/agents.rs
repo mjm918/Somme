@@ -1,7 +1,7 @@
 //! Agents: the MCP server agents like Claude Code connect to, the scripts
 //! they ran, and the guard that checks each one first.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -10,6 +10,7 @@ use futures::channel::oneshot;
 use parking_lot::Mutex;
 use somme_ai::guard::{self, Action, CheckedBy, Decision, Rule, RuleAction};
 use somme_core::ai::{self, GuardAsk};
+use somme_core::devices::news::Question;
 use somme_core::mcp::{Agents, BoardAsk, GuardNote, Run, Told};
 use somme_core::APP_NAME;
 
@@ -20,7 +21,13 @@ use crate::state;
 static AGENTS: Mutex<Option<Arc<Agents>>> = Mutex::new(None);
 static SINK: Mutex<Option<StreamSink<AgentsEvent>>> = Mutex::new(None);
 /// Questions the guard waits on, by the number the app knows each by.
-static ASKS: Mutex<Option<HashMap<u64, oneshot::Sender<bool>>>> = Mutex::new(None);
+static ASKS: Mutex<BTreeMap<u64, Waiting>> = Mutex::new(BTreeMap::new());
+
+/// A question, as a phone is told of it too, and who waits for the answer.
+struct Waiting {
+    question: Question,
+    answer: oneshot::Sender<bool>,
+}
 static NEXT: AtomicU64 = AtomicU64::new(1);
 /// Boards agents made, waiting to be drawn, by a number too.
 static BOARDS: Mutex<Option<HashMap<u64, oneshot::Sender<Result<u32, String>>>>> = Mutex::new(None);
@@ -70,6 +77,8 @@ pub enum AgentsEvent {
     /// The settings were changed by the core. Read them again.
     Settings,
     Ask(GuardAskDto),
+    /// A question was answered on the user's phone, whose name is `by`.
+    Answered { id: u64, allow: bool, by: String },
     Board(AgentBoardDto),
     /// An agent added a server, a secret or an automation.
     Added,
@@ -85,7 +94,20 @@ fn send(event: AgentsEvent) {
 #[frb(ignore)]
 pub fn ask(ask: GuardAsk) {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    ASKS.lock().get_or_insert_with(HashMap::new).insert(id, ask.answer);
+    let question = Question {
+        id,
+        who: ask.who.clone(),
+        host: ask.host.clone(),
+        script: ask.script.clone(),
+        reason: ask.reason.clone(),
+        question: ask.question.clone(),
+        secrets: ask.secrets.as_ref().map(|s| s.names.clone()).unwrap_or_default(),
+        secrets_from: ask.secrets.as_ref().map(|s| s.from.clone()),
+        since: now_ms(),
+    };
+    ASKS.lock().insert(id, Waiting { question, answer: ask.answer });
+    super::news::changed();
+    crate::alerts::asked(move || ASKS.lock().get(&id).is_some_and(|waiting| !waiting.answer.is_canceled()));
     let secrets = ask.secrets.map(|s| {
         TRUST.lock().get_or_insert_with(HashMap::new).insert(id, s.trust);
         SecretAskDto { names: s.names, from: s.from, project: s.project }
@@ -158,10 +180,36 @@ pub fn agents_events(sink: StreamSink<AgentsEvent>) {
 #[frb(sync)]
 pub fn guard_answer(id: u64, allow: bool) {
     TRUST.lock().as_mut().map(|trust| trust.remove(&id));
-    let waiting = ASKS.lock().as_mut().and_then(|asks| asks.remove(&id));
-    if let Some(answer) = waiting {
-        let _ = answer.send(allow);
+    let waiting = ASKS.lock().remove(&id);
+    if let Some(waiting) = waiting {
+        let _ = waiting.answer.send(allow);
+        super::news::changed();
     }
+}
+
+fn now_ms() -> i64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// The questions still waited on, oldest first.
+#[frb(ignore)]
+pub(crate) fn waiting() -> Vec<Question> {
+    let mut asks = ASKS.lock();
+    // Those that waited too long are no longer listened for.
+    asks.retain(|_, waiting| !waiting.answer.is_canceled());
+    asks.values().map(|waiting| waiting.question.clone()).collect()
+}
+
+/// The user's answer, given on their phone. False when it came too late.
+#[frb(ignore)]
+pub(crate) fn answer_from(id: u64, allow: bool, by: &str) -> bool {
+    if !ASKS.lock().get(&id).is_some_and(|waiting| !waiting.answer.is_canceled()) {
+        return false;
+    }
+    guard_answer(id, allow);
+    send(AgentsEvent::Answered { id, allow, by: by.to_owned() });
+    true
 }
 
 /// The user said Always to an agent asking for secrets: it gets them from

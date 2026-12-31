@@ -1,3 +1,4 @@
+pub mod browser;
 pub mod cloud;
 pub mod crypto;
 pub mod db;

@@ -3144,6 +3144,7 @@ dependencies = [
  "log",
  "rustls",
  "rustls-native-certs",
+ "rustls-platform-verifier",
  "tokio",
  "tokio-rustls",
  "tower-service",
@@ -6819,6 +6820,7 @@ dependencies = [
  "async-trait",
  "flutter_rust_bridge",
  "futures",
+ "jni 0.22.4",
  "parking_lot",
  "serde_json",
  "somme-ai",
@@ -7643,6 +7645,7 @@ version = "0.9.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "aws-lc-rs",
  "axum",
  "base64 0.22.1",
  "dotenvy",
@@ -7774,6 +7777,7 @@ dependencies = [
  "dashmap 6.2.1",
  "dirs 6.0.0",
  "fast-socks5",
+ "jni 0.22.4",
  "keyring",
  "open",
  "portable-pty",
@@ -7783,6 +7787,7 @@ dependencies = [
  "russh-sftp",
  "rustls",
  "rustls-platform-verifier",
+ "security-framework",
  "serde",
  "serde_json",
  "sha2",
@@ -7790,6 +7795,7 @@ dependencies = [
  "somme-application",
  "somme-domain",
  "somme-elevate",
+ "somme-keep",
  "ssh2-config",
  "sysinfo",
  "tempfile",
@@ -7801,6 +7807,21 @@ dependencies = [
  "turso",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "somme-keep"
+version = "0.9.0"
+dependencies = [
+ "async-trait",
+ "portable-pty",
+ "serde",
+ "serde_json",
+ "somme-apart",
+ "somme-application",
+ "tempfile",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

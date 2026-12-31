@@ -17,6 +17,11 @@ pub struct TermSize {
 pub trait OutputSink: Send + Sync {
     fn data(&self, bytes: &[u8]);
     fn closed(&self, reason: Option<String>);
+    /// The way to the shell is gone, and the shell itself goes on: see
+    /// [`Keep`]. Nothing comes after this.
+    fn lost(&self, reason: String) {
+        self.closed(Some(reason));
+    }
     /// What happened in a kept shell before Somme came back to it, in order.
     /// Only [`PtyGateway::resume`] sends it.
     fn replay(&self, _piece: Replay) {}
@@ -26,8 +31,9 @@ pub trait OutputSink: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Replay {
     /// Comes first. `marks` is the secret its hooks were started with, and
-    /// `memo` what Somme last gave to [`Terminal::keep_memo`].
-    Begin { marks: Option<String>, hooks: bool, memo: Option<String> },
+    /// `memo` what Somme last gave to [`Terminal::keep_memo`]. With `goes_on`,
+    /// only what came after what Somme has already follows.
+    Begin { marks: Option<String>, hooks: bool, memo: Option<String>, goes_on: bool },
     /// The screen Somme wrote down with [`Terminal::keep_screen`], this long ago.
     Screen { age: Duration, size: TermSize, bytes: Vec<u8> },
     /// Output printed this long ago.
@@ -73,6 +79,10 @@ pub trait Terminal: Send + Sync {
     /// Something of Somme's own to keep with the shell. It stays in memory.
     fn keep_memo(&self, _memo: &str) {}
 
+    /// Finds out whether the way to the shell still works, as after the phone
+    /// slept. One that doesn't ends, and the sink hears of it.
+    async fn check(&self) {}
+
     /// Files on the server an SSH shell runs on, over the same connection.
     /// None for local shells, or when the server offers no file access.
     async fn files(&self) -> Option<Arc<dyn RemoteFs>> {
@@ -92,6 +102,38 @@ pub struct ShellOptions<'a> {
     /// itself: `sudo` for the password in the terminal, Windows with its own
     /// question. Somme never sees or keeps the password.
     pub admin: bool,
+}
+
+/// How to start a shell on a server.
+#[derive(Clone, Copy)]
+pub struct ServerShell<'a> {
+    pub size: TermSize,
+    /// The secret for Somme's shell hooks, loaded when the server's shell can
+    /// take them.
+    pub marks: Option<&'a str>,
+    /// Root's shell: the server's `sudo` asks for the password in the terminal.
+    pub root: bool,
+    pub keep: Keep<'a>,
+}
+
+/// What becomes of a shell on a server when the connection ends.
+#[derive(Clone, Copy)]
+pub enum Keep<'a> {
+    /// It ends too.
+    No,
+    /// The server holds on to it, if it can and the user said yes.
+    Yes(&'a dyn KeepBook),
+    /// Go on with one a server holds, by the name [`Terminal::kept`] gave.
+    /// Somme has its screen as it was after `from` bytes, or none of it.
+    Resume { kept: &'a str, from: Option<u64> },
+}
+
+/// Which servers may hold on to shells, as the user said. A server is asked
+/// about once, by its address.
+pub trait KeepBook: Send + Sync {
+    /// None: the user was not asked yet.
+    fn said(&self, server: &str) -> Option<bool>;
+    fn say(&self, server: &str, keeps: bool);
 }
 
 /// Shells on the user's other computers, signed in to the same account.

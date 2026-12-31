@@ -384,7 +384,9 @@ class Board extends ChangeNotifier {
     return board;
   }
 
-  String encode() => const JsonEncoder.withIndent('  ').convert({
+  /// The board as a file. [more] goes in beside it.
+  String encode([Map<String, Object?> more = const {}]) => const JsonEncoder.withIndent('  ').convert({
+    ...more,
     'kind': fileKind,
     'version': 1,
     'view': {'x': BoardItem._r(view.dx), 'y': BoardItem._r(view.dy), 'zoom': (zoom * 1000).round() / 1000},
@@ -453,6 +455,51 @@ class Board extends ChangeNotifier {
     _index();
     picked.removeWhere((id) => !_byId.containsKey(id));
     if (editing != null && !_byId.containsKey(editing)) editing = null;
+    notifyListeners();
+  }
+
+  /// Puts other things on the board: what came from another device. [carry]
+  /// puts the same change on a step of the history, so that undo takes back
+  /// what was done here and not what was done there. Steps far back are let
+  /// go when there is a lot to carry; with no [carry], all of them.
+  void takeFrom(List<BoardItem> things, {String Function(String step)? carry}) {
+    final before = _snapshot();
+    _items
+      ..clear()
+      ..addAll(things);
+    _index();
+    picked.removeWhere((id) => !_byId.containsKey(id));
+    if (editing != null && !_byId.containsKey(editing)) editing = null;
+    final same = !dirty;
+    final now = _snapshot();
+    var room = 1024 * 1024;
+    String? carried(String step) {
+      if (step == before) return now;
+      if (carry == null || (room -= step.length) < 0) return null;
+      return carry(step);
+    }
+
+    final here = carried(_history[_at]) ?? now;
+    // A step that only led to what came from there is no step any more.
+    List<String> all(Iterable<String> steps) {
+      final out = <String>[];
+      for (final step in steps) {
+        final next = carried(step);
+        if (next == null) break;
+        if (next != (out.isEmpty ? here : out.last)) out.add(next);
+      }
+      return out;
+    }
+
+    final back = all(_history.sublist(0, _at).reversed), on = all(_history.sublist(_at + 1));
+    _history
+      ..clear()
+      ..addAll(back.reversed)
+      ..add(here)
+      ..addAll(on);
+    _at = back.length;
+    if (same) _saved = here;
+    _prunePictures();
     notifyListeners();
   }
 

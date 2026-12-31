@@ -170,6 +170,8 @@ pub struct _Frame {
     pub repo: Option<String>,
     pub shared: bool,
     pub sized_for: Option<String>,
+    pub held: bool,
+    pub finding: bool,
 }
 
 struct Watcher(u64);
@@ -191,6 +193,7 @@ impl SessionWatcher for Watcher {
             }
             SessionEvent::PhaseChanged => TermSignal::PhaseChanged,
             SessionEvent::RepoChanged => TermSignal::RepoChanged,
+            SessionEvent::CommandEnded { seconds } => return crate::alerts::command_ended(std::time::Duration::from_secs(seconds.into())),
         };
         state::events().send(AppEvent::TermSignal { id: self.0, signal });
     }
@@ -265,8 +268,52 @@ pub fn term_resume(kept: String, dir: Option<String>) -> Result<u64, ApiError> {
     Ok(id)
 }
 
+/// Goes on with a shell a saved host holds, by its name from `term_kept`.
+/// What it shows comes back, and what happened since.
+#[frb(sync)]
+pub fn term_resume_ssh(host_id: String, label: String, kept: String) -> Result<u64, ApiError> {
+    let app = state::app()?;
+    let host_id = parse_id(&host_id)?;
+    let id = app.next_id();
+    let session = Session::resume_ssh(host_id, label, kept, app.services.clone(), app.settings.clone(), Arc::new(Watcher(id)));
+    app.terminals.lock().insert(id, session);
+    Ok(id)
+}
+
+/// Finds out in the background whether a terminal's connection still works,
+/// as after a phone slept. One that doesn't ends, and its frame says so.
+#[frb(sync)]
+pub fn term_check(id: u64) {
+    if let Some(session) = session(id) {
+        session.check();
+    }
+}
+
+/// Ends a shell a saved host holds that no terminal here shows any more, by
+/// its name from `term_kept`.
+pub async fn term_end_held(host_id: String, kept: String) -> Result<(), ApiError> {
+    let sessions = state::app()?.services.sessions.clone();
+    let host_id = parse_id(&host_id)?;
+    Ok(somme_core::runtime::io(async move { sessions.end_on_server(host_id, &kept).await }).await?)
+}
+
+/// Whether terminals on a saved host go on there without this device. None:
+/// the user was not asked yet.
+pub async fn term_keeps(host_id: String) -> Result<Option<bool>, ApiError> {
+    let sessions = state::app()?.services.sessions.clone();
+    let host_id = parse_id(&host_id)?;
+    Ok(somme_core::runtime::io(async move { sessions.may_keep(host_id).await }).await?)
+}
+
+/// Lets new terminals on a saved host go on there without this device, or not.
+pub async fn term_set_keeps(host_id: String, keeps: bool) -> Result<(), ApiError> {
+    let sessions = state::app()?.services.sessions.clone();
+    let host_id = parse_id(&host_id)?;
+    Ok(somme_core::runtime::io(async move { sessions.let_keep(host_id, keeps).await }).await?)
+}
+
 /// The name a terminal's shell goes on under when Somme ends, for
-/// `term_resume`. None when it ends with Somme.
+/// `term_resume` and `term_resume_ssh`. None when it ends with Somme.
 #[frb(sync)]
 pub fn term_kept(id: u64) -> Option<String> {
     session(id)?.look_only(|state| state.kept())
@@ -1064,6 +1111,7 @@ pub async fn term_tree_remove(id: u64, path: String, dir: bool) -> Result<(), Ap
 
 /// Saves a copy of a server's file in Downloads. Returns where it is.
 pub async fn term_tree_download(id: u64, path: String) -> Result<String, ApiError> {
+    super::files::may_copy()?;
     let disk = term_disk(id).await?;
     disk.run(move |disk| tree::download(disk, std::path::Path::new(&path)))
         .await
@@ -1212,6 +1260,7 @@ pub fn term_shell_waits(id: u64) -> bool {
 /// Puts pictures pasted from the clipboard, files on this computer, where the
 /// shell runs. Gives their paths there, each as one word for the shell.
 pub async fn term_place_pictures(id: u64, paths: Vec<String>) -> Result<Vec<String>, ApiError> {
+    super::files::may_copy()?;
     let failed = |why: String| ApiError::new("paste", why);
     let (_, _, disk) = shell_place(id).ok_or_else(|| failed("The terminal is not connected.".to_owned()))?;
     let disk = run(disk).await.ok_or_else(|| failed("This server doesn't take files.".to_owned()))?;
@@ -1239,6 +1288,7 @@ pub struct Uploaded {
 /// Copies files and folders from this computer into the shell's folder on
 /// the server, or its home folder when the shell doesn't say where it is.
 pub async fn term_upload(id: u64, paths: Vec<String>) -> Result<Uploaded, ApiError> {
+    super::files::may_copy()?;
     let failed = |why: String| ApiError::new("upload", why);
     let (cwd, _, disk) = shell_place(id).ok_or_else(|| failed("The terminal is not connected.".to_owned()))?;
     let disk = run(disk).await.ok_or_else(|| failed("This server doesn't take files.".to_owned()))?;

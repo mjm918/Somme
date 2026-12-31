@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 
-use crate::entities::{KnownHost, VaultMeta};
+use crate::entities::{BoardPart, KnownHost, VaultMeta};
 use crate::error::RepositoryError;
 use crate::values::Id;
 
@@ -10,6 +10,15 @@ pub trait Repository<T>: Send + Sync {
     async fn get(&self, id: Id) -> Result<Option<T>, RepositoryError>;
     async fn save(&self, item: &T) -> Result<(), RepositoryError>;
     async fn delete(&self, id: Id) -> Result<(), RepositoryError>;
+}
+
+#[async_trait]
+pub trait BoardPartRepository: Repository<BoardPart> {
+    /// A board's things, or the pictures they show.
+    async fn of_board(&self, board: Id, pictures: bool) -> Result<Vec<BoardPart>, RepositoryError>;
+    /// Which of its pictures a board has here, by row, without reading them.
+    async fn picture_rows(&self, board: Id) -> Result<Vec<Id>, RepositoryError>;
+    async fn delete_of(&self, board: Id) -> Result<(), RepositoryError>;
 }
 
 #[async_trait]

@@ -264,6 +264,9 @@ pub struct Settings {
     /// (`dir <path>`, `host <id>`, ...). A group not here shows its folder,
     /// server or computer.
     pub group_names: std::collections::BTreeMap<String, String>,
+    /// Servers that may hold on to terminals or not, by `user@host:port`, as
+    /// the user said when asked.
+    pub keep_on: std::collections::BTreeMap<String, bool>,
     pub line_height: f32,
     pub terminal_theme: String,
     pub cursor_shape: CursorShapeSetting,
@@ -360,6 +363,7 @@ impl Default for Settings {
             ui_font_size: 14.,
             motion: MotionSetting::Full,
             group_names: std::collections::BTreeMap::new(),
+            keep_on: std::collections::BTreeMap::new(),
             line_height: 1.25,
             terminal_theme: "Somme Dark".to_owned(),
             cursor_shape: CursorShapeSetting::Block,
@@ -441,6 +445,8 @@ impl Settings {
 pub const LOCAL_ONLY: &[&str] = &[
     // Folders and paths of this computer.
     "groupNames",
+    // Somme puts a program there: each device asks for itself.
+    "keepOn",
     "trustedFolders",
     "openWith",
     // What runs on this computer, and its updates.
@@ -484,6 +490,18 @@ pub struct SettingsStore {
     /// when (ms).
     changes: Mutex<BTreeMap<String, i64>>,
     changed: tokio::sync::Notify,
+}
+
+impl somme_application::ports::KeepBook for SettingsStore {
+    fn said(&self, server: &str) -> Option<bool> {
+        self.read(|settings| settings.keep_on.get(server).copied())
+    }
+
+    fn say(&self, server: &str, keeps: bool) {
+        self.update(|settings| {
+            settings.keep_on.insert(server.to_owned(), keeps);
+        });
+    }
 }
 
 impl SettingsStore {

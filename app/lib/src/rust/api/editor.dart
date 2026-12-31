@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'app.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'editor.freezed.dart';
@@ -24,10 +25,17 @@ Future<int> editorFilesDisk({required String session}) => RustLib.instance.api.c
 /// Lets go of a server once no editor shows a file from it.
 void editorDiskClose({required int disk}) => RustLib.instance.api.crateApiEditorEditorDiskClose(disk: disk);
 
+/// How many bytes came so far of the file [`editor_read`] reads as `watch`.
+int editorReadSoFar({required int watch}) => RustLib.instance.api.crateApiEditorEditorReadSoFar(watch: watch);
+
+/// The file read as `watch` is not wanted any more.
+void editorReadStop({required int watch}) => RustLib.instance.api.crateApiEditorEditorReadStop(watch: watch);
+
 /// Reads a file as text. With `sudo` it is read as root on the server, with
-/// the user's sudo `password` when sudo asked for one.
-Future<FileDoc> editorRead({required int disk, required String path, required TextKind kind, required bool sudo, String? password}) =>
-    RustLib.instance.api.crateApiEditorEditorRead(disk: disk, path: path, kind: kind, sudo: sudo, password: password);
+/// the user's sudo `password` when sudo asked for one. `watch` is a number of
+/// the caller's own, to ask how far it got and to stop it.
+Future<FileDoc> editorRead({required int disk, required String path, required TextKind kind, required bool sudo, String? password, int? watch}) =>
+    RustLib.instance.api.crateApiEditorEditorRead(disk: disk, path: path, kind: kind, sudo: sudo, password: password, watch: watch);
 
 /// Saves a file's text. With `sudo` it is written as root on the server.
 Future<void> editorWrite({required int disk, required String path, required String text, required bool sudo, String? password}) =>

@@ -175,7 +175,7 @@ return done(_that.error);case _:
 
 
 class SearchEvent_Hits extends SearchEvent {
-  const SearchEvent_Hits(final  List<SearchHit> field0): _field0 = field0,super._();
+  const SearchEvent_Hits( List<SearchHit> field0): _field0 = field0,super._();
   
 
  final  List<SearchHit> _field0;

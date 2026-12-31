@@ -489,7 +489,7 @@ impl State {
     }
 
     /// Empties the screen: all of it comes anew.
-    fn start_over(&mut self) {
+    pub(super) fn start_over(&mut self) {
         let history = self.settings.read(|s| s.scrollback_lines);
         self.term = self.new_term(history);
         self.parser = Processor::new();

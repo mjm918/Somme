@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use somme_application::ports::{
-    CloudAccounts, CloudError, CloudProfile, CloudSession, CryptoError, EventPublisher, GatewayError, GitHubAccess,
-    KeyStore, MasterKey, SecretStore, SessionStore, SyncCredentials, SyncState,
+    CloudAccounts, CloudAlert, CloudError, CloudProfile, CloudSession, CryptoError, EventPublisher, GatewayError, GitHubAccess,
+    KeyStore, MasterKey, PhoneAlerts, SecretStore, SessionStore, SyncCredentials, SyncState,
 };
 use somme_application::services::{SyncService, VaultService};
 use somme_domain::Id;
@@ -78,6 +78,18 @@ impl CloudAccounts for Cloud {
     }
 
     async fn github_access_page(&self) -> Result<String, CloudError> {
+        unimplemented!()
+    }
+
+    async fn alert(&self, _: &CloudSession, _: &CloudAlert) -> Result<usize, CloudError> {
+        unimplemented!()
+    }
+
+    async fn keep_phone(&self, _: &CloudSession, _: &PhoneAlerts) -> Result<(), CloudError> {
+        unimplemented!()
+    }
+
+    async fn forget_phone(&self, _: &CloudSession, _: &str) -> Result<(), CloudError> {
         unimplemented!()
     }
 }

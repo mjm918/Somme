@@ -5,11 +5,12 @@
 
 import '../frb_generated.dart';
 import 'app.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'files.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `endpoint`, `refused`, `send`, `sudo_of`
+// These functions are ignored because they are not marked as `pub`: `endpoint`, `may_copy`, `refused`, `send`, `sudo_of`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `from`, `from`
 
 /// Connects to a host for files. May ask for a password or to trust its key.
@@ -50,6 +51,11 @@ Future<void> filesCreate({required Place place, required String path, AsRoot? as
 
 Future<void> filesRename({required Place place, required String from, required String to, AsRoot? asRoot}) =>
     RustLib.instance.api.crateApiFilesFilesRename(place: place, from: from, to: to, asRoot: asRoot);
+
+/// Copies a file, or a folder with everything in it, on a server. It stays
+/// there: nothing goes through this device. Refuses a name that is taken.
+Future<void> filesCopy({required Place place, required String from, required String to, AsRoot? asRoot}) =>
+    RustLib.instance.api.crateApiFilesFilesCopy(place: place, from: from, to: to, asRoot: asRoot);
 
 /// Deletes a file, or a folder with everything in it. On this computer it
 /// goes to the Trash.

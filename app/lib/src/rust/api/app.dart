@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'app.freezed.dart';
@@ -40,6 +41,11 @@ Future<VaultStatusDto> vaultUnlock({required String password, required bool reme
 Future<MergeDto> vaultMergePrevious({required String password}) => RustLib.instance.api.crateApiAppVaultMergePrevious(password: password);
 
 Future<VaultStatusDto> vaultLock() => RustLib.instance.api.crateApiAppVaultLock();
+
+/// Closes the vault and keeps what the system holds for it, so
+/// `vault_status` opens it again with a face or a finger. For a phone that
+/// was put away for a while.
+Future<VaultStatusDto> vaultRest() => RustLib.instance.api.crateApiAppVaultRest();
 
 /// Answers a question from an `AppEvent::Prompt`.
 void answerPrompt({required int id, required PromptReply reply}) => RustLib.instance.api.crateApiAppAnswerPrompt(id: id, reply: reply);
@@ -86,6 +92,10 @@ sealed class AppEvent with _$AppEvent {
   /// The user's other computers, or their terminals here, changed: ask
   /// `devices_now` again.
   const factory AppEvent.devicesChanged() = AppEvent_DevicesChanged;
+
+  /// On a phone: show this page inside the app, as to sign in with GitHub.
+  /// None: the page is done, close it.
+  const factory AppEvent.openPage({String? url}) = AppEvent_OpenPage;
 }
 
 class KeyboardPromptDto {
@@ -141,6 +151,11 @@ sealed class PromptKindDto with _$PromptKindDto {
   /// Another computer of the same account asks to open a terminal here.
   /// Reply `Accept` for this once, `Answers(["always"])` for good.
   const factory PromptKindDto.device({required String name, required String os, required bool tabs}) = PromptKindDto_Device;
+
+  /// Whether this server may hold on to terminals while Somme is away. For
+  /// that Somme puts a small program there. Reply `Accept` for yes,
+  /// `Answers(["never"])` for no, and `Cancel` for not this time.
+  const factory PromptKindDto.keep({required String host}) = PromptKindDto_Keep;
 }
 
 @freezed

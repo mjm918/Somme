@@ -47,22 +47,23 @@ async fn serve(devices: Arc<Devices>, incoming: Incoming) -> Result<()> {
         Some((Kind::Hello, body)) => caller.shell(wire::json(&body)?).await,
         Some((Kind::Tabs, body)) => caller.tabs(wire::json(&body)?).await,
         Some((Kind::Join, body)) => caller.join(wire::json(&body)?).await,
+        Some((Kind::News, _)) => caller.news().await,
         _ => bail!("no hello from {}", caller.from),
     }
 }
 
 /// Another computer, on a link of its own.
-struct Caller {
-    devices: Arc<Devices>,
-    link: Connection,
-    send: SendStream,
-    recv: RecvStream,
-    from: String,
+pub(super) struct Caller {
+    pub(super) devices: Arc<Devices>,
+    pub(super) link: Connection,
+    pub(super) send: SendStream,
+    pub(super) recv: RecvStream,
+    pub(super) from: String,
 }
 
 impl Caller {
     /// Says one last thing, and lets it arrive before the link goes.
-    async fn last_word<T: serde::Serialize>(mut self, kind: Kind, word: &T) -> Result<()> {
+    pub(super) async fn last_word<T: serde::Serialize>(mut self, kind: Kind, word: &T) -> Result<()> {
         wire::write_json(&mut self.send, kind, word).await?;
         let _ = self.send.finish();
         let _ = timeout(Duration::from_secs(5), self.link.closed()).await;
@@ -292,7 +293,7 @@ async fn write_out(mut send: SendStream, mut shell_out: mpsc::Receiver<Out>) {
 
 /// What another computer came for.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Want {
+pub(super) enum Want {
     /// A shell of its own.
     Shell,
     /// To know which terminals are open. With `ask`, the person here is asked
@@ -300,11 +301,14 @@ enum Want {
     Tabs { ask: bool },
     /// One of the open terminals.
     Join,
+    /// To follow what goes on, and to answer questions. Only for one the
+    /// person here said Always to: it goes on for as long as it likes.
+    News,
 }
 
 /// The three checks, in order. The other computer's name when it may come
 /// in; else why not, in words for the person over there.
-async fn let_in(devices: &Arc<Devices>, from: &str, want: Want) -> Result<String, Answer> {
+pub(super) async fn let_in(devices: &Arc<Devices>, from: &str, want: Want) -> Result<String, Answer> {
     let here = devices.name.clone();
     if !devices.allowed() {
         return Err(Answer::no(format!(
@@ -323,11 +327,17 @@ async fn let_in(devices: &Arc<Devices>, from: &str, want: Want) -> Result<String
             })?
         }
     };
-    if !matches!(want, Want::Tabs { .. }) && devices.visits.lock().len() >= MOST_VISITS {
+    if !matches!(want, Want::Tabs { .. } | Want::News) && devices.visits.lock().len() >= MOST_VISITS {
         return Err(Answer::no(format!("{here} has as many terminals open for other computers as it allows.")));
     }
     if devices.is_approved(from) {
         return Ok(device.name);
+    }
+    if want == Want::News {
+        return Err(Answer::No {
+            why: format!("The person at {here} has to say Always first."),
+            asks: true,
+        });
     }
     // Shown the list with a yes for this once: that yes is for one of its
     // terminals too.

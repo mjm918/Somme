@@ -22,6 +22,7 @@
 
 mod dial;
 mod files;
+pub mod news;
 mod serve;
 pub mod wire;
 
@@ -40,6 +41,7 @@ use somme_application::services::{PreferenceService, VaultService};
 use somme_domain::Sealed;
 use tokio_util::sync::CancellationToken;
 
+use self::news::Desk;
 use crate::terminal::session::Session;
 pub use dial::OpenThere;
 pub use wire::Tab;
@@ -130,6 +132,8 @@ pub struct Devices {
     next_visit: Mutex<u64>,
     /// What others may join. Set once, by the app that has them.
     tabs: OnceLock<OpenTabs>,
+    /// What phones may follow and answer. Set once, by the app that has it.
+    desk: OnceLock<Arc<dyn Desk>>,
     /// Computers shown the open terminals with a yes for one time, and when.
     once: Mutex<HashMap<String, Instant>>,
     /// Where computers are, when told rather than looked up (tests).
@@ -185,6 +189,7 @@ impl Devices {
             visits: Mutex::new(Vec::new()),
             next_visit: Mutex::new(0),
             tabs: OnceLock::new(),
+            desk: OnceLock::new(),
             once: Mutex::new(HashMap::new()),
             addresses: Mutex::new(HashMap::new()),
             twin: Mutex::new(None),
@@ -242,6 +247,20 @@ impl Devices {
         let _ = self.tabs.set(tabs);
     }
 
+    /// Says where what goes on here is kept, for phones that look on.
+    pub fn set_desk(&self, desk: Arc<dyn Desk>) {
+        let _ = self.desk.set(desk);
+    }
+
+    fn desk(&self) -> Option<Arc<dyn Desk>> {
+        self.desk.get().cloned()
+    }
+
+    /// Whether another device may still follow what goes on here.
+    fn may_look(&self, id: &str) -> bool {
+        self.allowed() && self.is_approved(id) && self.known(id).is_some()
+    }
+
     /// The terminals open here, oldest first.
     fn tabs(&self) -> Vec<(u64, Session)> {
         let mut tabs = self.tabs.get().map(|tabs| tabs()).unwrap_or_default();
@@ -286,6 +305,10 @@ impl Devices {
     /// Lets other computers open terminals here, or stops that. Stopping
     /// ends the ones open now.
     pub async fn set_allowed(self: &Arc<Self>, allow: bool) -> Result<()> {
+        // Links that stay inside this process are only for tests.
+        if allow && crate::phone::PHONE && self.network != Network::Loopback {
+            return Err(anyhow!("nothing connects to a phone"));
+        }
         self.edit_local(|local| local.allow = allow)?;
         if allow {
             self.endpoint().await?;
@@ -366,7 +389,10 @@ impl Devices {
             None => BTreeMap::new(),
         };
         let me = self.id();
-        let os = std::env::consts::OS.to_owned();
+        // On a phone, the other computer of a test is a Mac: phones leave each
+        // other out of their lists.
+        let twin = crate::phone::PHONE && self.network == Network::Loopback;
+        let os = if twin { "macos" } else { std::env::consts::OS }.to_owned();
         let now = now();
         let fresh = list.get(&me).is_some_and(|entry| {
             entry.name == self.name && entry.os == os && now - entry.seen < 24 * 3600 && self.opens(&me, entry)
@@ -532,10 +558,13 @@ fn now() -> i64 {
         .map_or(0, |since| i64::try_from(since.as_secs()).unwrap_or(i64::MAX))
 }
 
+/// The file this computer's own key is in.
+pub(crate) const KEY_FILE: &str = "device.key";
+
 /// This computer's own key, made the first time and kept in the data folder,
 /// readable by this user only. Whoever reads it can be this computer.
 fn load_or_make_key(dir: &Path) -> Result<SecretKey> {
-    let path = dir.join("device.key");
+    let path = dir.join(KEY_FILE);
     if let Ok(bytes) = std::fs::read(&path) {
         if let Ok(bytes) = <[u8; 32]>::try_from(bytes.as_slice()) {
             owner_only(&path)?;

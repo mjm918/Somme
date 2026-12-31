@@ -39,6 +39,9 @@ turso_core = "0.8.3"
 turso_sdk_kit = "0.8.3"
 turso_sync_sdk_kit = "0.8.3"
 
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+hyper-rustls = { version = "0.27.9", features = ["rustls-platform-verifier"], optional = true }
+
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 mimalloc = { version = "0.1.47", optional = true, default-features = false }
 

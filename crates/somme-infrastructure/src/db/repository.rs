@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use somme_domain::{
-    Id, KnownHost, KnownHostRepository, PreferenceRepository, Repository, RepositoryError, Sealed,
+    BoardPart, BoardPartRepository, Id, KnownHost, KnownHostRepository, PreferenceRepository, Repository, RepositoryError, Sealed,
     VaultMeta, VaultRepository, now,
 };
 use turso::Value;
@@ -127,6 +127,24 @@ impl<T: SqlEntity> Repository<T> for SqlRepository {
     async fn delete(&self, id: Id) -> Result<(), RepositoryError> {
         let sql = format!("DELETE FROM {} WHERE id = ?", T::TABLE);
         self.execute(&sql, vec![Value::Text(id.to_string())]).await
+    }
+}
+
+#[async_trait]
+impl BoardPartRepository for SqlRepository {
+    async fn of_board(&self, board: Id, pictures: bool) -> Result<Vec<BoardPart>, RepositoryError> {
+        self.query("WHERE board_id = ? AND picture = ?", vec![Value::Text(board.to_string()), Value::Integer(pictures.into())]).await
+    }
+
+    async fn picture_rows(&self, board: Id) -> Result<Vec<Id>, RepositoryError> {
+        let rows = self
+            .rows("SELECT id FROM board_parts WHERE board_id = ? AND picture = 1", &[Value::Text(board.to_string())])
+            .await?;
+        rows.iter().map(|row| RowReader::new("board_parts", row).id(0)).collect()
+    }
+
+    async fn delete_of(&self, board: Id) -> Result<(), RepositoryError> {
+        self.execute("DELETE FROM board_parts WHERE board_id = ?", vec![Value::Text(board.to_string())]).await
     }
 }
 

@@ -6,9 +6,6 @@ use std::time::Instant;
 
 use somme_application::ports::TermSize;
 
-/// Output kept for one shell. Somme writes the screen down long before this
-/// much, so it fills only while Somme is away.
-const MOST: usize = 16 * 1024 * 1024;
 /// Output of one moment is kept together up to this much.
 const PIECE: usize = 64 * 1024;
 
@@ -41,11 +38,8 @@ pub struct Tape {
 }
 
 impl Tape {
-    pub fn new(size: TermSize, marks: Option<&str>) -> Self {
-        Self::holding(size, marks, MOST)
-    }
-
-    fn holding(size: TermSize, marks: Option<&str>, most: usize) -> Self {
+    /// `most` is how much output is kept.
+    pub fn holding(size: TermSize, marks: Option<&str>, most: usize) -> Self {
         let mark = marks.map(|token| format!("\x1b]6973;{token};").into_bytes());
         Self { most, mark, screen: None, items: VecDeque::from([Item::Size(size)]), held: 0, lost: 0, end: 0, gap: false }
     }
@@ -68,6 +62,26 @@ impl Tape {
         } else {
             self.items.push_back(Item::Size(size));
         }
+    }
+
+    /// What was printed after `from` bytes, by when. None when some of that is
+    /// gone, or was never printed.
+    pub fn since(&self, from: u64) -> Option<Vec<(Instant, &[u8])>> {
+        let start = self.end - (self.held - self.lost) as u64;
+        let mut skip = usize::try_from(from.checked_sub(start)?).ok()? + self.lost;
+        if from > self.end {
+            return None;
+        }
+        let mut rest = Vec::new();
+        for item in &self.items {
+            let Item::Output { at, bytes } = item else { continue };
+            let known = skip.min(bytes.len());
+            skip -= known;
+            if known < bytes.len() {
+                rest.push((*at, &bytes[known..]));
+            }
+        }
+        Some(rest)
     }
 
     /// Somme wrote the screen down as it was after `at` bytes: what came
@@ -203,7 +217,7 @@ mod tests {
 
     #[test]
     fn keeps_output_and_sizes_in_order() {
-        let mut tape = Tape::new(SIZE, None);
+        let mut tape = Tape::holding(SIZE, None, 1 << 20);
         tape.output(b"one ");
         tape.output(b"two ");
         tape.size(TermSize { cols: 100, rows: 30 });
@@ -215,7 +229,7 @@ mod tests {
 
     #[test]
     fn a_screen_written_down_takes_the_place_of_what_is_in_it() {
-        let mut tape = Tape::new(SIZE, None);
+        let mut tape = Tape::holding(SIZE, None, 1 << 20);
         tape.output(b"one ");
         tape.size(TermSize { cols: 90, rows: 20 });
         tape.output(b"two three");
@@ -256,6 +270,36 @@ mod tests {
         tape.written(end, screen(""));
         assert_eq!(text(&tape), "rest");
         assert!(!tape.gap);
+    }
+
+    #[test]
+    fn goes_on_from_any_byte_that_is_still_there() {
+        let since = |tape: &Tape, from| {
+            tape.since(from).map(|rest| rest.into_iter().flat_map(|(_, bytes)| bytes.to_vec()).collect::<Vec<u8>>()).map(|all| String::from_utf8(all).unwrap())
+        };
+        let mut tape = Tape::holding(SIZE, Some("tok"), 1000);
+        tape.output(b"one ");
+        tape.size(TermSize { cols: 90, rows: 20 });
+        tape.output(b"two");
+        assert_eq!(since(&tape, 0).unwrap(), "one two");
+        assert_eq!(since(&tape, 2).unwrap(), "e two");
+        assert_eq!(since(&tape, 5).unwrap(), "wo");
+        assert_eq!(since(&tape, 7).unwrap(), "");
+        assert_eq!(since(&tape, 8), None, "that was never printed");
+        for n in 0..200 {
+            tape.output(format!("\x1b]6973;tok;C;{n}\x07line {n}\r\n").as_bytes());
+        }
+        assert_eq!(since(&tape, 7), None, "that is gone");
+        // The marks kept of what is gone are not sent for new.
+        assert_eq!(since(&tape, tape.end - 10).unwrap(), "line 199\r\n");
+        let whole = (tape.held - tape.lost) as u64;
+        assert_eq!(since(&tape, tape.end - whole).unwrap().len() as u64, whole);
+        assert_eq!(since(&tape, tape.end - whole - 1), None);
+        // Nor what is in a screen that was written down.
+        let end = tape.end;
+        tape.written(end - 4, screen(""));
+        assert_eq!(since(&tape, end - 4).unwrap(), "99\r\n");
+        assert_eq!(since(&tape, end - 5), None);
     }
 
     #[test]

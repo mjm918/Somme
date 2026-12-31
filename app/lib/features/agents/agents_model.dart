@@ -51,6 +51,10 @@ class AgentsModel extends ChangeNotifier {
           _ => '${field0.who} wants to run a command on ${field0.host}.',
         });
         notifyListeners();
+      case ag.AgentsEvent_Answered(:final id, :final allow, :final by):
+        _asks.removeWhere((ask) => ask.id == id);
+        core.notes.show('${allow ? 'Allowed' : 'Denied'} on $by.');
+        notifyListeners();
       case ag.AgentsEvent_Board(:final field0):
         unawaited(_draw(field0));
       case ag.AgentsEvent_Added():

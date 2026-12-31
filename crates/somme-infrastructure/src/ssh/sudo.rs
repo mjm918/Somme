@@ -4,6 +4,7 @@
 //! only that line to sudo, so a wrong password cannot eat the file's bytes.
 
 use std::path::Path;
+use std::time::Duration;
 
 use russh::ChannelMsg;
 use somme_application::ports::{GatewayError, Progress, RootChange};
@@ -11,7 +12,7 @@ use tokio::io::AsyncReadExt as _;
 use zeroize::Zeroizing;
 
 use crate::ssh::connect::Connection;
-use crate::ssh::{connection_error, session_error};
+use crate::ssh::{connection_error, exec, session_error};
 
 /// `$1` is the file, and the input is the password line.
 const READ: &str = r#"IFS= read -r p
@@ -84,9 +85,24 @@ s=$?
 rm -f -- "$t"
 exit $s"#;
 
+/// `$1` is the file, `$2` how many bytes it gets. They wait in a private file,
+/// and take the place of what was there only when all of them came. The file
+/// itself stays, with its owner, its mode and whatever links to it.
+const WRITE_WHOLE: &str = r#"IFS= read -r p
+t=$(mktemp "${TMPDIR:-/tmp}/somme.XXXXXXXX") || exit 70
+if ! cat > "$t"; then rm -f -- "$t"; exit 70; fi
+if [ $(( $(wc -c < "$t") )) -ne "$2" ]; then rm -f -- "$t"; exit 71; fi
+if [ -e "$1" ] && [ ! -w "$1" ]; then rm -f -- "$t"; exit 72; fi
+if cat -- "$t" > "$1"; then rm -f -- "$t"; exit 0; fi
+rm -f -- "$t"
+exit 73"#;
+
 /// The script could not make its temporary file.
 const NO_TEMP_FILE: u32 = 70;
 const MAX_ERROR: usize = 16 * 1024;
+
+/// A big folder takes its time.
+const COPY_TIME: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Default)]
 struct Output {
@@ -112,6 +128,32 @@ pub async fn write(conn: &Connection, path: &str, data: &[u8], password: Option<
     }
 }
 
+/// Writes a file as the login user, all of it or nothing. False when the
+/// server can't do it this way: nothing was changed then.
+pub async fn write_whole(conn: &Connection, path: &str, data: &[u8]) -> Result<bool, GatewayError> {
+    let size = data.len().to_string();
+    let out = match run_with(conn, WRITE_WHOLE, &[path, &size], None, Input::Bytes(data), 0).await {
+        Ok(out) => out,
+        // It takes files only, no commands. One whose connection is gone says
+        // so again when it is tried the other way.
+        Err(GatewayError::Session(_) | GatewayError::Transfer(_)) => return Ok(false),
+        Err(err) => return Err(err),
+    };
+    match out.status {
+        Some(0) => Ok(true),
+        None if conn.is_closed() => Err(GatewayError::Connection("the connection was lost".into())),
+        Some(71) => Err(GatewayError::Transfer("the connection ended on the way. The file is as it was".into())),
+        Some(72) => Err(GatewayError::PermissionDenied),
+        Some(73) => Err(GatewayError::Session(
+            match String::from_utf8_lossy(&out.stderr).lines().rev().find(|line| !line.trim().is_empty()) {
+                Some(line) => line.trim().to_owned(),
+                None => "the server could not write it".into(),
+            },
+        )),
+        _ => Ok(false),
+    }
+}
+
 /// Makes a change as root. See [`RootChange`].
 pub async fn change(conn: &Connection, change: RootChange<'_>, password: Option<&str>, progress: Option<Progress>) -> Result<(), GatewayError> {
     let out = match change {
@@ -131,11 +173,39 @@ pub async fn change(conn: &Connection, change: RootChange<'_>, password: Option<
     }
 }
 
+/// Makes a copy on the server as the login user. SFTP itself has no way to.
+pub async fn copy(conn: &Connection, from: &str, to: &str) -> Result<(), GatewayError> {
+    let (inner, args) = root_script(RootChange::Copy { from, to });
+    let args: Vec<String> = args.iter().map(|arg| quote(arg)).collect();
+    let script = format!("sh -c {} sh {}", quote(&format!("LC_ALL=C; export LC_ALL\n{inner}")), args.join(" "));
+    let out = exec::run(conn, &script, COPY_TIME, MAX_ERROR).await?;
+    if out.exit_status == Some(0) {
+        return Ok(());
+    }
+    if out.timed_out {
+        return Err(GatewayError::Session("the copy took too long".into()));
+    }
+    let said = String::from_utf8_lossy(&out.stderr);
+    Err(match said.lines().rev().find(|line| !line.trim().is_empty()) {
+        Some(line) if line.contains("Permission denied") => GatewayError::PermissionDenied,
+        Some(line) => GatewayError::Session(line.trim().to_owned()),
+        None => GatewayError::Session("the server could not copy it".into()),
+    })
+}
+
 /// What root runs for a change other than an upload, and its arguments.
 fn root_script(change: RootChange<'_>) -> (String, Vec<String>) {
     match change {
         RootChange::Rename { from, to } => (
             format!("set -- \"$2\" \"$1\"\n{NOT_THERE}\nmv -- \"$2\" \"$1\""),
+            vec![from.to_owned(), to.to_owned()],
+        ),
+        // What came of a copy that failed goes again: nothing was there before.
+        // Links are copied as links, so a copy never leads out of the folder.
+        RootChange::Copy { from, to } => (
+            format!(
+                "set -- \"$2\" \"$1\"\n{NOT_THERE}\ncase \"$1/\" in \"$2\"/*) echo \"A folder can't be copied into itself.\" >&2; exit 74;; esac\ncp -RPp -- \"$2\" \"$1\" || {{ s=$?; rm -rf -- \"$1\"; exit $s; }}"
+            ),
             vec![from.to_owned(), to.to_owned()],
         ),
         RootChange::Remove { path, is_dir } => (if is_dir { r#"rm -rf -- "$1""# } else { r#"rm -f -- "$1""# }.to_owned(), vec![path.to_owned()]),
@@ -198,6 +268,17 @@ async fn run(
 /// Runs `script` with `args` as `$1`, `$2` and on, the password line and
 /// `input` on its input. Output past `limit` bytes stops it.
 async fn run_with(
+    conn: &Connection,
+    script: &str,
+    args: &[&str],
+    password: Option<&str>,
+    input: Input<'_>,
+    limit: usize,
+) -> Result<Output, GatewayError> {
+    conn.while_open(run_open(conn, script, args, password, input, limit)).await
+}
+
+async fn run_open(
     conn: &Connection,
     script: &str,
     args: &[&str],
@@ -504,6 +585,27 @@ exec "$@"
         let moved = format!("{dir}/moved.txt");
         ok(server.change(RootChange::Rename { from: &file, to: &moved }));
         assert_eq!(std::fs::read_to_string(&moved).unwrap(), "kept");
+
+        // A copy keeps the mode, refuses a name that is taken, and never goes into itself.
+        std::fs::set_permissions(&moved, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let twin = format!("{dir}/it's twin.txt");
+        ok(server.change(RootChange::Copy { from: &moved, to: &twin }));
+        assert_eq!(std::fs::read_to_string(&twin).unwrap(), "kept");
+        assert_eq!(std::fs::metadata(&twin).unwrap().permissions().mode() & 0o777, 0o640);
+        let out = server.change(RootChange::Copy { from: &moved, to: &other });
+        assert!(matches!(failure(&out), GatewayError::Session(reason) if reason.contains("other.txt is there already")));
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "other");
+        let out = server.change(RootChange::Copy { from: &dir, to: &format!("{dir}/inside") });
+        assert!(matches!(failure(&out), GatewayError::Session(reason) if reason.contains("into itself")));
+        assert!(!Path::new(&format!("{dir}/inside")).exists());
+        let whole = server.path("site copy");
+        ok(server.change(RootChange::Copy { from: &dir, to: &whole }));
+        assert_eq!(std::fs::read_to_string(format!("{whole}/moved.txt")).unwrap(), "kept");
+        ok(server.change(RootChange::Remove { path: &whole, is_dir: true }));
+        std::fs::remove_file(&twin).unwrap();
+        let missing = server.change(RootChange::Copy { from: &twin, to: &whole });
+        assert_ne!(missing.status, Some(0));
+        assert!(!Path::new(&whole).exists());
 
         ok(server.change(RootChange::Chmod { path: &dir, mode: 0o750, recursive: true }));
         assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o750);

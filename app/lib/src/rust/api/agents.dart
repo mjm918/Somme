@@ -5,11 +5,13 @@
 
 import '../frb_generated.dart';
 import 'app.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'agents.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agents`, `checked_by`, `draw`, `guard_sentence`, `outcome`, `quoted`, `rules_dto`, `send`, `sentence`, `word`
+// These functions are ignored because they are not marked as `pub`: `agents`, `answer_from`, `checked_by`, `draw`, `guard_sentence`, `now_ms`, `outcome`, `quoted`, `rules_dto`, `send`, `sentence`, `waiting`, `word`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Waiting`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `ask`, `settings_changed`, `start`
 
@@ -184,6 +186,9 @@ sealed class AgentsEvent with _$AgentsEvent {
   /// The settings were changed by the core. Read them again.
   const factory AgentsEvent.settings() = AgentsEvent_Settings;
   const factory AgentsEvent.ask(GuardAskDto field0) = AgentsEvent_Ask;
+
+  /// A question was answered on the user's phone, whose name is `by`.
+  const factory AgentsEvent.answered({required int id, required bool allow, required String by}) = AgentsEvent_Answered;
   const factory AgentsEvent.board(AgentBoardDto field0) = AgentsEvent_Board;
 
   /// An agent added a server, a secret or an automation.

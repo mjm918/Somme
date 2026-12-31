@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'app.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'terminal.freezed.dart';
@@ -24,8 +25,28 @@ Future<List<String>> termWaiting() => RustLib.instance.api.crateApiTerminalTermW
 /// Should it end, reconnecting starts a new shell in `dir`.
 int termResume({required String kept, String? dir}) => RustLib.instance.api.crateApiTerminalTermResume(kept: kept, dir: dir);
 
+/// Goes on with a shell a saved host holds, by its name from `term_kept`.
+/// What it shows comes back, and what happened since.
+int termResumeSsh({required String hostId, required String label, required String kept}) =>
+    RustLib.instance.api.crateApiTerminalTermResumeSsh(hostId: hostId, label: label, kept: kept);
+
+/// Finds out in the background whether a terminal's connection still works,
+/// as after a phone slept. One that doesn't ends, and its frame says so.
+void termCheck({required int id}) => RustLib.instance.api.crateApiTerminalTermCheck(id: id);
+
+/// Ends a shell a saved host holds that no terminal here shows any more, by
+/// its name from `term_kept`.
+Future<void> termEndHeld({required String hostId, required String kept}) => RustLib.instance.api.crateApiTerminalTermEndHeld(hostId: hostId, kept: kept);
+
+/// Whether terminals on a saved host go on there without this device. None:
+/// the user was not asked yet.
+Future<bool?> termKeeps({required String hostId}) => RustLib.instance.api.crateApiTerminalTermKeeps(hostId: hostId);
+
+/// Lets new terminals on a saved host go on there without this device, or not.
+Future<void> termSetKeeps({required String hostId, required bool keeps}) => RustLib.instance.api.crateApiTerminalTermSetKeeps(hostId: hostId, keeps: keeps);
+
 /// The name a terminal's shell goes on under when Somme ends, for
-/// `term_resume`. None when it ends with Somme.
+/// `term_resume` and `term_resume_ssh`. None when it ends with Somme.
 String? termKept({required int id}) => RustLib.instance.api.crateApiTerminalTermKept(id: id);
 
 /// Starts a shell on this computer with administrator rights, in `dir` or
@@ -525,6 +546,8 @@ class Frame {
   final String? repo;
   final bool shared;
   final String? sizedFor;
+  final bool held;
+  final bool finding;
 
   const Frame({
     required this.generation,
@@ -560,6 +583,8 @@ class Frame {
     this.repo,
     required this.shared,
     this.sizedFor,
+    required this.held,
+    required this.finding,
   });
 
   @override
@@ -596,7 +621,9 @@ class Frame {
       git.hashCode ^
       repo.hashCode ^
       shared.hashCode ^
-      sizedFor.hashCode;
+      sizedFor.hashCode ^
+      held.hashCode ^
+      finding.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -635,7 +662,9 @@ class Frame {
           git == other.git &&
           repo == other.repo &&
           shared == other.shared &&
-          sizedFor == other.sizedFor;
+          sizedFor == other.sizedFor &&
+          held == other.held &&
+          finding == other.finding;
 }
 
 class GitView {

@@ -107,6 +107,22 @@ void main() {
     expect(locked.text, contains('locked'));
     expect(await core.vault.setup('a test master password', remember: false), isNull);
     await waitUntil(tester, () => secretStore.loaded, why: 'the secrets to read');
+    // The board waited for the vault, and is kept in Somme from now on.
+    await waitUntil(tester, () => tab.kept?.allSaved ?? false, why: 'the board to be kept');
+    expect(tab.title, 'Release flow');
+    expect(
+      (await agent.call('add_board', {
+        'name': 'Second one',
+        'items': [
+          {'id': 'a', 'kind': 'sticky', 'x': 0, 'y': 0, 'text': 'Drawn by an agent'},
+        ],
+      })).failed,
+      isFalse,
+    );
+    final second = core.work.tabs.whereType<BoardTab>().last;
+    await waitUntil(tester, () => second.kept?.allSaved ?? false, why: 'the second board to be kept at once');
+    expect(second.title, 'Second one');
+    expect(second.losesOnClose, isFalse);
 
     step('servers: no, then yes');
     const askHosts = 'Add 2 servers?';

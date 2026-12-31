@@ -4,6 +4,7 @@ mod exec;
 mod forward;
 mod handler;
 mod hooks;
+mod kept;
 mod search;
 mod sftp;
 mod shell;
@@ -14,10 +15,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use somme_application::ports::{
-    ConnectContext, ConnectPlan, ForwardSpec, GatewayError, OutputSink, RemoteFs, ScriptOutput,
-    SshGateway, StopNotifier, TermSize, Terminal, Tunnel,
+    ConnectContext, ConnectPlan, ForwardSpec, GatewayError, OutputSink, RemoteFs, ScriptOutput, ServerShell,
+    SshGateway, StopNotifier, Terminal, Tunnel,
 };
 
+pub use crate::ssh::connect::squeeze;
 use crate::ssh::connect::Connection;
 use crate::ssh::handler::RemoteForwards;
 
@@ -30,13 +32,18 @@ impl SshGateway for RusshGateway {
         &self,
         plan: ConnectPlan,
         ctx: ConnectContext,
-        size: TermSize,
-        marks: Option<&str>,
-        root: bool,
+        shell: ServerShell<'_>,
         sink: Arc<dyn OutputSink>,
     ) -> Result<Arc<dyn Terminal>, GatewayError> {
         let conn = Connection::open(&plan, &ctx, RemoteForwards::default()).await?;
-        Ok(Arc::new(shell::SshTerminal::start(conn, size, marks, root, sink).await?))
+        Ok(Arc::new(shell::SshTerminal::start(conn, &plan, &ctx, shell, sink).await?))
+    }
+
+    async fn end_kept(&self, plan: ConnectPlan, ctx: ConnectContext, kept: &str) -> Result<(), GatewayError> {
+        let conn = Connection::open(&plan, &ctx, RemoteForwards::default()).await?;
+        let done = kept::end(&conn, kept).await;
+        conn.disconnect().await;
+        done
     }
 
     async fn sftp(

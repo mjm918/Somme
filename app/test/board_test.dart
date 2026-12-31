@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:somme/features/board/board_formula.dart';
+import 'package:somme/features/board/board_merge.dart';
 import 'package:somme/features/board/board_model.dart';
 
 void main() {
@@ -78,6 +80,43 @@ void main() {
       expect(board.item('a')!.x, 50);
       board.markSaved();
       expect(board.dirty, isFalse);
+    });
+
+    test('undo takes back what was done here, not what came from elsewhere', () {
+      BoardItem note(String id, String text, [double x = 0]) => BoardItem(id: id, kind: ItemKind.sticky, text: text, x: x);
+      BoardThings plain(List<BoardItem> items) =>
+          (things: {for (final item in items) item.id: jsonEncode(item.toJson())}, order: [for (final item in items) item.id]);
+      final board = Board(items: [note('a', 'one'), note('b', 'two')]);
+      board
+        ..add(note('c', 'three'))
+        ..commit()
+        ..moveBy(['b'], const Offset(40, 0))
+        ..commit()
+        ..markSaved()
+        ..moveBy(['b'], const Offset(5, 0))
+        ..commit()
+        ..undo();
+      expect(board.dirty, isFalse);
+      // There, a got other words, b is where it was put here, and d is new.
+      final was = plain(board.items);
+      final came = [note('a', 'one!'), note('b', 'two', 40), note('c', 'three'), note('d', 'four')];
+      board.takeFrom(came, carry: (step) => carryStep(step, was: was, now: plain(came)));
+      String say() => [for (final item in board.items) '${item.id}:${item.text}@${item.x.round()}'].join(' ');
+      expect(say(), 'a:one!@0 b:two@40 c:three@0 d:four@0');
+      expect(board.dirty, isFalse);
+      board.redo();
+      expect(say(), 'a:one!@0 b:two@45 c:three@0 d:four@0');
+      board
+        ..undo()
+        ..undo();
+      expect(say(), 'a:one!@0 b:two@0 c:three@0 d:four@0');
+      board.undo();
+      expect(say(), 'a:one!@0 b:two@0 d:four@0');
+      expect(board.canUndo, isFalse);
+
+      // What is not carried starts anew.
+      board.takeFrom([note('z', 'last')]);
+      expect((board.canUndo, board.canRedo), (false, false));
     });
 
     test('taking a thing away takes its arrows and branch too', () {

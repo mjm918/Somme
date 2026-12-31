@@ -31,6 +31,9 @@ class BigDoc extends ChangeNotifier {
     canRedo: false,
     changes: 0,
     bytes: 0,
+    selectedBytes: 0,
+    fromLine: 0,
+    toLine: 0,
   );
 
   /// The number the core knows the text by.
@@ -125,6 +128,9 @@ class BigDoc extends ChangeNotifier {
       _took(bg.bigClick(id: id, line: line, at: at, skip: skip, take: take, count: count, extend: extend), reveal: null);
 
   void drag(int line, int at, int skip, int take) => _took(bg.bigDrag(id: id, line: line, at: at, skip: skip, take: take), reveal: null);
+
+  /// Takes hold of one end of the selection, for [drag] to move.
+  void hold({required bool start}) => _took(bg.bigHold(id: id, start: start), reveal: null);
 
   /// Puts the cursor at the start of a line, counted from 1, in the middle
   /// of the view.

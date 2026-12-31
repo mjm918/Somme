@@ -7,7 +7,7 @@ use tokio::sync::mpsc as io_mpsc;
 
 use super::*;
 use crate::terminal::blocks::BlockState;
-use crate::terminal::session::Session;
+use crate::terminal::session::{Output, Session};
 use crate::terminal::session::share::tests::{Place, a_session, place, print, shown, size};
 
 const AT: TermSize = TermSize { cols: 50, rows: 12 };
@@ -19,6 +19,7 @@ fn kept(place: &Place) -> (Session, io_mpsc::UnboundedReceiver<Io>) {
     session.with(|state| {
         state.io = Some(io);
         state.past.kept = true;
+        state.past.writes = true;
     });
     (session, sent)
 }
@@ -35,7 +36,7 @@ fn replay(session: &Session, piece: Replay) {
 }
 
 fn begin(memo: Option<String>) -> Replay {
-    Replay::Begin { marks: Some("host".into()), hooks: true, memo }
+    Replay::Begin { marks: Some("host".into()), hooks: true, memo, goes_on: false }
 }
 
 fn output(bytes: &[u8]) -> Replay {
@@ -201,4 +202,121 @@ fn a_tab_no_one_looked_at_keeps_its_size() {
     replay(&after, LIVE);
     let sizes: Vec<_> = std::iter::from_fn(|| sent.try_recv().ok()).filter_map(|io| if let Io::Resize(size) = io { Some(size) } else { None }).collect();
     assert!(sizes.iter().all(|size| *size == TermSize { cols: 70, rows: 20 }), "{sizes:?}");
+}
+
+/// The server holds the shell of `session`, and the connection to it ends.
+fn lose(session: &Session) {
+    session.with(|state| {
+        state.past.name = Some("v:id".into());
+        state.handle_output(Output::Lost("The connection was lost.".into()));
+    });
+}
+
+/// It comes back, up to where the server begins to tell.
+fn find(session: &Session) -> Option<Resume> {
+    session.with(|state| {
+        state.status = Status::Connecting;
+        let resume = state.past.start();
+        state.past.name = Some("v:id".into());
+        resume
+    })
+}
+
+const GOES_ON: Replay = Replay::Begin { marks: None, hooks: true, memo: None, goes_on: true };
+
+#[test]
+fn a_connection_that_ends_anywhere_changes_nothing_of_the_screen() {
+    let place = place();
+    let all = a_session();
+    let whole = place.host(true, size(50, 12));
+    print(&whole, &all);
+    for cut in (0..=all.len()).step_by(7) {
+        let session = place.host(true, size(50, 12));
+        session.with(|state| state.handle_output(Output::Data(all[..cut].to_vec())));
+        let before = shown(&session);
+        lose(&session);
+        session.look(|state| {
+            assert!(state.is_finding() && state.is_held() && !state.is_running(), "cut {cut}");
+            assert_eq!(state.kept().as_deref(), Some("v:id"));
+        });
+        // Only the cursor and the prompt go, as nothing can be typed.
+        let text = |shown: String| shown.split("cursor ").next().unwrap_or_default().replace("prompt=true", "prompt=false");
+        assert_eq!(text(shown(&session)), text(before), "it stays as it was, cut {cut}");
+        assert_eq!(find(&session), Some(Resume { kept: "v:id".into(), from: Some(cut as u64) }));
+        replay(&session, GOES_ON);
+        // It ends once more, in the middle of telling: what came counts.
+        let half = cut + (all.len() - cut) / 2;
+        replay(&session, output(&all[cut..half]));
+        lose(&session);
+        assert_eq!(find(&session).unwrap().from, Some(half as u64));
+        replay(&session, GOES_ON);
+        replay(&session, output(&all[half..]));
+        replay(&session, Replay::Live { gap: false, at: all.len() as u64 });
+        assert_eq!(shown(&session), shown(&whole), "cut {cut}");
+        session.look(|state| assert!(!state.is_finding() && state.is_held() && state.is_running()));
+    }
+}
+
+#[test]
+fn what_the_server_no_longer_has_comes_again_from_the_start() {
+    let place = place();
+    let all = a_session();
+    let whole = place.host(true, size(50, 12));
+    print(&whole, &all);
+    let session = place.host(true, size(50, 12));
+    print(&session, &all[..all.len() / 2]);
+    lose(&session);
+    find(&session);
+    replay(&session, begin(None));
+    replay(&session, output(&all));
+    replay(&session, LIVE);
+    assert_eq!(shown(&session), shown(&whole), "nothing shows twice");
+    // A replay from the start that is cut has no place to go on from.
+    lose(&session);
+    find(&session);
+    replay(&session, begin(None));
+    replay(&session, output(&all[..10]));
+    lose(&session);
+    assert_eq!(find(&session).unwrap().from, None);
+}
+
+#[test]
+fn trying_again_keeps_what_it_goes_on_with() {
+    let place = place();
+    let session = place.host(true, size(50, 12));
+    session.with(|state| state.handle_output(Output::Data(b"hello".to_vec())));
+    lose(&session);
+    // Reconnecting fails: this place has no such host.
+    session.connect();
+    let began = Instant::now();
+    while !session.look(|state| matches!(state.status, Status::Failed(_))) {
+        assert!(began.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    session.with(|state| {
+        assert!(!state.is_finding(), "that is no matter of the connection");
+        assert_eq!(state.past.resume, Some(Resume { kept: "v:id".into(), from: Some(5) }));
+        // Without a connection it goes on trying.
+        state.past.start();
+        state.past.failed(true);
+        assert!(state.is_finding() && state.past.will_go_on());
+    });
+}
+
+#[test]
+fn a_new_try_before_the_last_one_ended_loses_nothing() {
+    let place = place();
+    let session = place.host(true, size(50, 12));
+    session.with(|state| state.handle_output(Output::Data(b"hello".to_vec())));
+    lose(&session);
+    let find = || find(&session).map(|resume| resume.from);
+    assert_eq!(find(), Some(Some(5)));
+    assert_eq!(find(), Some(Some(5)), "no answer came");
+    replay(&session, GOES_ON);
+    replay(&session, output(b" you"));
+    assert_eq!(find(), Some(Some(9)), "a part came");
+    // The server had to begin from the start, and was not done.
+    replay(&session, begin(None));
+    replay(&session, output(b"hel"));
+    assert_eq!(find(), Some(None));
 }

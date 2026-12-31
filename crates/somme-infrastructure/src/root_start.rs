@@ -10,22 +10,8 @@
 //! starts a plain shell, and says so when the files were changed.
 
 use sha2::{Digest as _, Sha256};
-
-const ZSHENV: &str = include_str!("../shell/zsh/zshenv");
-const ZSH_HOOKS: &str = include_str!("../shell/zsh/somme.zsh");
-const BASH_HOOKS: &str = include_str!("../shell/bash/somme.bash");
-const START: &str = include_str!("../shell/remote.sh");
-
-/// A file as it is written: Unix line ends, even built on Windows where
-/// `sh` would read `in\r` for `in`, and one line end at the end.
-fn text(raw: &str) -> String {
-    format!("{}\n", raw.replace("\r\n", "\n").trim_end())
-}
-
 /// The files a shell starts from, by name, in the order of the digest.
-pub(crate) fn files() -> [(&'static str, String); 4] {
-    [(".zshenv", text(ZSHENV)), ("somme.zsh", text(ZSH_HOOKS)), ("somme.bash", text(BASH_HOOKS)), ("start", text(START))]
-}
+pub(crate) use somme_keep::hooks::files;
 
 /// SHA-256 of the files one after another and then the marks' secret on a
 /// line, as `sha256sum` prints it. The secret is part of it, so root takes

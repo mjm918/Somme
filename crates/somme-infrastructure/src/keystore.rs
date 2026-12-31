@@ -2,16 +2,44 @@ use std::sync::{Mutex, PoisonError};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use keyring::Entry;
 use somme_application::ports::{CryptoError, GatewayError, KeyStore, MasterKey, SecretStore};
 use zeroize::Zeroizing;
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[path = "keystore/computer.rs"]
+mod chain;
+#[cfg(target_os = "ios")]
+#[path = "keystore/iphone.rs"]
+mod chain;
+#[cfg(target_os = "android")]
+#[path = "keystore/android.rs"]
+mod chain;
+#[cfg(target_os = "android")]
+pub use chain::begin;
+
+#[cfg(not(target_os = "android"))]
 const SERVICE: &str = "app.somme.vault";
 const MASTER_KEY_USER: &str = "master-key";
 const GITHUB_TOKEN_USER: &str = "github-token";
 
+/// Forgets everything kept for Somme. A phone keeps these when the app is
+/// deleted, so one that starts anew takes them away first: they belong to
+/// data that is gone.
+pub fn forget_all() -> Result<(), CryptoError> {
+    [MASTER_KEY_USER, GITHUB_TOKEN_USER, crate::cloud::SESSION_USER].into_iter().try_for_each(chain::delete)
+}
+
+/// Who has to be there for a secret to be read, on a phone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Guard {
+    /// The phone has to be unlocked.
+    Device,
+    /// The person has to show their face or finger each time.
+    Person,
+}
+
+/// One secret in the system's keychain.
 pub struct KeyringStore {
-    service: String,
     user: String,
 }
 
@@ -21,14 +49,13 @@ impl KeyringStore {
     }
 
     pub fn new(user: &str) -> Self {
-        Self {
-            service: SERVICE.to_owned(),
-            user: user.to_owned(),
-        }
+        Self { user: user.to_owned() }
     }
 
-    fn entry(&self) -> Result<Entry, CryptoError> {
-        Entry::new(&self.service, &self.user).map_err(|e| CryptoError::KeyStore(e.to_string()))
+    /// The master key opens everything, so on a phone it takes a face or a
+    /// finger. The rest is needed while nobody looks, as to sync.
+    fn guard(&self) -> Guard {
+        if self.user == MASTER_KEY_USER { Guard::Person } else { Guard::Device }
     }
 
     pub fn get_secret(&self) -> Option<Zeroizing<String>> {
@@ -38,24 +65,15 @@ impl KeyringStore {
     /// Like [`Self::get_secret`], but tells a keychain that did not answer
     /// from one that has no such secret.
     pub fn read_secret(&self) -> Result<Option<Zeroizing<String>>, CryptoError> {
-        match self.entry()?.get_password() {
-            Ok(secret) => Ok(Some(Zeroizing::new(secret))),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(CryptoError::KeyStore(e.to_string())),
-        }
+        chain::read(&self.user)
     }
 
     pub fn set_secret(&self, secret: &str) -> Result<(), CryptoError> {
-        self.entry()?
-            .set_password(secret)
-            .map_err(|e| CryptoError::KeyStore(e.to_string()))
+        chain::write(&self.user, secret, self.guard())
     }
 
     pub fn delete_secret(&self) -> Result<(), CryptoError> {
-        match self.entry()?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(CryptoError::KeyStore(e.to_string())),
-        }
+        chain::delete(&self.user)
     }
 }
 

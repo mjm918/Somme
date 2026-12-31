@@ -171,14 +171,14 @@ pub fn loudness(samples: &[f32]) -> f32 {
 
 /// A stand-in for the microphone, for tests: it hears nothing, and looks
 /// loud enough that the wave shows.
-pub fn pretend() -> Recording {
+pub fn pretend() -> Result<Recording, String> {
     let (stop, stopped) = mpsc::channel::<()>();
     let (done_tx, done) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = stopped.recv();
         let _ = done_tx.send(Ok(Vec::new()));
     });
-    Recording { stop, done, level: Arc::new(AtomicU32::new(0.05f32.to_bits())) }
+    Ok(Recording { stop, done, level: Arc::new(AtomicU32::new(0.05f32.to_bits())) })
 }
 
 #[cfg(test)]

@@ -583,6 +583,21 @@ impl BigText {
         self.typing = false;
     }
 
+    /// Takes hold of one end of the selection: [`BigText::drag`] moves that
+    /// one from here on, and the other stays.
+    pub fn hold(&mut self, start: bool) {
+        let selected = self.selection();
+        (self.cursor, self.anchor) = if start { (selected.start, selected.end) } else { (selected.end, selected.start) };
+        self.goal = None;
+        self.typing = false;
+    }
+
+    /// The lines the selection starts and ends on.
+    pub fn selected_lines(&self) -> (usize, usize) {
+        let selected = self.selection();
+        (self.line_of(selected.start), self.line_of(selected.end))
+    }
+
     /// The pointer moved with the button down: the selection reaches to there.
     pub fn drag(&mut self, line: usize, at: usize, skip: usize, take: usize) {
         self.cursor = self.offset_at(line, at, skip, take);
@@ -980,6 +995,22 @@ mod tests {
         assert_eq!(big.cursor_column(), 105);
         big.step(Move::End, false);
         assert_eq!(big.cursor_column(), LONG_LINE * 3);
+    }
+
+    #[test]
+    fn either_end_of_a_selection_can_be_moved() {
+        let mut text = BigText::from_text("one two\nthree\nfour");
+        text.click(1, 1, 0, 100, 2, false);
+        assert_eq!((text.selection(), text.selected_lines()), (8..13, (1, 1)));
+        text.hold(true);
+        text.drag(0, 4, 0, 100);
+        assert_eq!((text.selection(), text.selected_lines()), (4..13, (0, 1)));
+        text.hold(false);
+        text.drag(2, 2, 0, 100);
+        assert_eq!((text.selection(), text.selected_lines()), (4..16, (0, 2)));
+        // Pulled past the other end, the two change places.
+        text.drag(0, 0, 0, 100);
+        assert_eq!(text.selection(), 0..4);
     }
 
     #[test]

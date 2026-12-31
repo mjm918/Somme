@@ -1,4 +1,5 @@
 mod automations;
+mod boards;
 mod forwards;
 mod groups;
 mod hosts;
@@ -20,6 +21,7 @@ mod sync;
 mod vault;
 
 pub use automations::AutomationService;
+pub use boards::BoardService;
 pub use forwards::ForwardService;
 pub use groups::GroupService;
 pub use hosts::HostService;
@@ -33,7 +35,7 @@ pub use secret_store::{ENVIRONMENTS, SecretService, is_secret_name, parse_env};
 pub use planner::ConnectionPlanner;
 pub use preferences::PreferenceService;
 pub use scripts::ScriptService;
-pub use sessions::SessionService;
+pub use sessions::{OnServer, SessionService};
 pub use sftp::SftpService;
 pub use snippets::SnippetService;
 pub use sync::SyncService;

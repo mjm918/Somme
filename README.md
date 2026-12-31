@@ -190,6 +190,8 @@ The code is in two parts: `crates/` holds the Rust core, and `app/` the Flutter 
 
 Run the core's tests with `cargo test -p somme-core --lib`. Test the whole app, in a real window with its data in a temporary folder, with `flutter test integration_test/app_test.dart -d macos` in `app`.
 
+The phone app is the same project with its own start: `flutter build ios -t lib/main_phone.dart`, or `flutter build apk -t lib/main_phone.dart` (a release needs Java 21 or newer). `scripts/phone-test.sh` tests it on a real iPhone, and `flutter test test/phone_android_test.dart` draws its Android pages without a phone.
+
 ## Tech stack
 
 | Part | Built with |

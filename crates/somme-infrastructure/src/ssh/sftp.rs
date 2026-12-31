@@ -70,6 +70,13 @@ fn owner(meta: &Metadata) -> Option<String> {
 /// file asks for several pieces at once, whatever this is.
 const CHUNK: usize = 256 * 1024;
 
+/// The most room made for a file before any of it came.
+const MOST_AHEAD: usize = 512 * 1024 * 1024;
+
+/// Saving more than this takes long enough for the connection to end on the
+/// way, as on a phone.
+const LONG_WRITE: usize = 256 * 1024;
+
 /// Copies all of `from` into `to`, telling `progress` how far it got.
 pub(crate) async fn copy_with<R, W>(from: &mut R, to: &mut W, progress: &Progress) -> Result<u64, GatewayError>
 where
@@ -213,6 +220,10 @@ impl RemoteFs for SftpFs {
         self.sftp.set_metadata(path, meta).await.map_err(file_error)
     }
 
+    async fn copy(&self, from: &str, to: &str) -> Result<(), GatewayError> {
+        sudo::copy(&self.conn, from, to).await
+    }
+
     fn has_sudo(&self) -> bool {
         true
     }
@@ -227,22 +238,44 @@ impl RemoteFs for SftpFs {
     }
 
     async fn read(&self, path: &str, limit: u64) -> Result<Vec<u8>, GatewayError> {
+        self.read_with(path, limit, Arc::new(|_| true)).await
+    }
+
+    async fn read_with(&self, path: &str, limit: u64, progress: Progress) -> Result<Vec<u8>, GatewayError> {
+        let too_big = || GatewayError::Transfer(format!("the file is over {} MB", limit / (1024 * 1024)));
         let size = self.sftp.metadata(path).await.map_err(file_error)?.size.unwrap_or(0);
         if size > limit {
-            return Err(GatewayError::Transfer(format!("the file is over {} MB", limit / (1024 * 1024))));
+            return Err(too_big());
         }
         let mut file = self.sftp.open(path).await.map_err(file_error)?;
-        let mut bytes = Vec::new();
+        // Room for all of it at once: growing would need twice as much for a
+        // moment. The size is only what the server says, so not without end.
+        let mut bytes = Vec::with_capacity(usize::try_from(size + 1).unwrap_or(0).min(MOST_AHEAD));
         // The file may grow while it is read.
-        (&mut file).take(limit + 1).read_to_end(&mut bytes).await.map_err(transfer)?;
+        let mut left = (&mut file).take(limit + 1);
+        loop {
+            let n = left.read_buf(&mut bytes).await.map_err(transfer)?;
+            if n == 0 {
+                break;
+            }
+            if !progress(bytes.len() as u64) {
+                let _ = file.shutdown().await;
+                return Err(GatewayError::Cancelled);
+            }
+        }
         let _ = file.shutdown().await;
         if bytes.len() as u64 > limit {
-            return Err(GatewayError::Transfer(format!("the file is over {} MB", limit / (1024 * 1024))));
+            return Err(too_big());
         }
         Ok(bytes)
     }
 
     async fn write(&self, path: &str, data: &[u8]) -> Result<(), GatewayError> {
+        // A connection that ends half way would leave half a file. So a big
+        // one goes beside it first, where the server runs commands.
+        if data.len() > LONG_WRITE && sudo::write_whole(&self.conn, path, data).await? {
+            return Ok(());
+        }
         let mut file = self.sftp.create(path).await.map_err(file_error)?;
         file.write_all(data).await.map_err(transfer)?;
         file.shutdown().await.map_err(transfer)

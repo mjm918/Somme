@@ -16,6 +16,8 @@ use somme_core::terminal::session::{GridSize, ScreenRef, Session, SessionEvent, 
 #[derive(Default)]
 struct Counter {
     changes: AtomicUsize,
+    /// How long commands ran, in seconds, as they ended.
+    ended: std::sync::Mutex<Vec<u32>>,
 }
 
 impl SessionWatcher for Counter {
@@ -23,7 +25,11 @@ impl SessionWatcher for Counter {
         self.changes.fetch_add(1, Ordering::Relaxed);
     }
 
-    fn event(&self, _event: SessionEvent) {}
+    fn event(&self, event: SessionEvent) {
+        if let SessionEvent::CommandEnded { seconds } = event {
+            self.ended.lock().unwrap().push(seconds);
+        }
+    }
 
     fn clipboard(&self, _text: String) {}
 }
@@ -67,6 +73,11 @@ fn a_local_shell_runs_a_command_in_a_block() {
     assert_eq!(session.look(|state| frame::block_text(state, block.id)).as_deref(), Some("hello-somme"));
     assert!(watcher.changes.load(Ordering::Relaxed) > 0);
     assert!(frame.cwd.is_some());
+
+    // Each command says once how long it ran.
+    session.with(|state| state.run("sleep 1.2"));
+    wait_for("the end of both", Duration::from_secs(20), || watcher.ended.lock().unwrap().len() >= 2);
+    assert_eq!(*watcher.ended.lock().unwrap(), [0, 1]);
 }
 
 #[test]

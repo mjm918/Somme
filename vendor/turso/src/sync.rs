@@ -774,9 +774,16 @@ impl IoWorker {
         http_connector.set_keepalive(Some(KEEPALIVE_IDLE));
         http_connector.set_keepalive_interval(Some(KEEPALIVE_INTERVAL));
         http_connector.set_keepalive_retries(Some(KEEPALIVE_RETRIES));
-        let https: HttpsConnector<HttpConnector> = HttpsConnector::<HttpConnector>::builder()
+        let https = HttpsConnector::<HttpConnector>::builder();
+        // Somme: a phone has no list of certificates to read, so the system
+        // itself checks the server's.
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let https = https.with_platform_verifier();
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let https = https
             .with_native_roots()
-            .expect("failed to load native root CA certificates")
+            .expect("failed to load native root CA certificates");
+        let https: HttpsConnector<HttpConnector> = https
             .https_or_http()
             .enable_http1()
             .build();

@@ -3,12 +3,12 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use somme_application::ports::{
-    CloudAccounts, CloudError, CloudSession, CryptoError, EventPublisher, GatewayError, GitHubAccess, KeyStore,
-    MasterKey, SecretStore, SessionStore, SyncCredentials, SyncState,
+    CloudAccounts, CloudAlert, CloudError, CloudSession, CryptoError, EventPublisher, GatewayError, GitHubAccess, KeyStore,
+    MasterKey, PhoneAlerts, SecretStore, SessionStore, SyncCredentials, SyncState,
 };
 use somme_application::services::{SyncService, VaultService};
-use somme_application::dto::SecretInput;
-use somme_application::services::SecretService;
+use somme_application::dto::{BoardChange, SecretInput};
+use somme_application::services::{BoardService, SecretService};
 use somme_domain::{Host, Id, Note, Protocol, Repository, Snippet, SshKey, new_id, now};
 use somme_infrastructure::crypto::XChaChaVaultCrypto;
 use somme_infrastructure::db::{Backend, DataPaths, SqlRepository, StaticToken, Store, SyncConfig, TursoSync};
@@ -63,6 +63,18 @@ impl CloudAccounts for NoCloud {
     async fn github_access_page(&self) -> Result<String, CloudError> {
         unimplemented!()
     }
+
+    async fn alert(&self, _: &CloudSession, _: &CloudAlert) -> Result<usize, CloudError> {
+        unimplemented!()
+    }
+
+    async fn keep_phone(&self, _: &CloudSession, _: &PhoneAlerts) -> Result<(), CloudError> {
+        unimplemented!()
+    }
+
+    async fn forget_phone(&self, _: &CloudSession, _: &str) -> Result<(), CloudError> {
+        unimplemented!()
+    }
 }
 
 struct NoSessions;
@@ -110,7 +122,7 @@ fn vault(repo: Arc<SqlRepository>) -> VaultService {
 }
 
 /// Fills a device's own vault with a host password, a key, a snippet, a
-/// note and a kept secret.
+/// note, a kept secret and a board with one thing on it.
 async fn old_device(path: &Path, password: &str) -> (Host, SshKey, Snippet, Note) {
     let repo = Arc::new(SqlRepository::new(Arc::new(Store::new(Backend::open_local(path).await.unwrap()))));
     let vault = Arc::new(vault(repo.clone()));
@@ -181,6 +193,13 @@ async fn old_device(path: &Path, password: &str) -> (Host, SshKey, Snippet, Note
         agents: false,
     };
     SecretService::new(repo.clone(), vault.clone()).save(input).await.unwrap();
+    let change = BoardChange {
+        name: Some("Order flow".into()),
+        order: vec!["a1".into()],
+        put: vec![("a1".into(), r#"{"id":"a1","text":"pay the bill"}"#.into())],
+        drop: vec![],
+    };
+    BoardService::new(repo.clone(), repo.clone(), vault.clone()).change(new_id(), change).await.unwrap();
     (host, key, snippet, note)
 }
 
@@ -219,12 +238,17 @@ async fn same_master_password_moves_secrets_into_the_account_vault() {
     let (repo, vault, sync) = joined(dir.path(), &old_db, "same master password").await;
 
     let report = sync.merge_previous("same master password").await.unwrap();
-    assert_eq!((report.added, report.secrets_lost), (5, 0));
+    assert_eq!((report.added, report.secrets_lost), (7, 0));
     assert_eq!(Repository::<Note>::get(&*repo, note.id).await.unwrap().unwrap().body, "- [ ] tag it");
     let secrets = SecretService::new(repo.clone(), vault.clone());
     let kept = secrets.list().await.unwrap().secrets;
     assert_eq!(kept[0].name, "API_TOKEN");
     assert_eq!(secrets.value(kept[0].id).await.unwrap().as_str(), "kept secret value");
+
+    let boards = BoardService::new(repo.clone(), repo.clone(), vault.clone());
+    let board = boards.list().await.unwrap().remove(0);
+    assert_eq!(board.name, "Order flow");
+    assert!(boards.open(board.id).await.unwrap().unwrap().items[0].contains("pay the bill"));
 
     let moved: Host = repo.get(host.id).await.unwrap().unwrap();
     assert_eq!(vault.open(moved.password.as_ref().unwrap()).unwrap().as_str(), "host secret");
@@ -245,11 +269,104 @@ async fn other_master_password_keeps_secrets_out() {
     let (repo, _vault, sync) = joined(dir.path(), &old_db, "the account password").await;
 
     let report = sync.merge_previous("the account password").await.unwrap();
-    // The key and the kept secret can't be opened with the account's vault.
-    assert_eq!((report.added, report.secrets_lost), (3, 3));
+    // The key, the kept secret and the board can't be opened with the
+    // account's vault. What was on the board is not counted again.
+    assert_eq!((report.added, report.secrets_lost), (3, 4));
     assert!(Repository::<Note>::get(&*repo, note.id).await.unwrap().is_some());
     let moved: Host = repo.get(host.id).await.unwrap().unwrap();
     assert!(moved.password.is_none());
     assert!(Repository::<SshKey>::get(&*repo, key.id).await.unwrap().is_none());
     assert!(Repository::<Snippet>::get(&*repo, snippet.id).await.unwrap().is_some());
+}
+
+#[derive(Default)]
+struct MemorySessions(Mutex<Option<CloudSession>>);
+
+impl SessionStore for MemorySessions {
+    fn load(&self) -> Option<CloudSession> {
+        self.0.lock().unwrap().clone()
+    }
+
+    fn save(&self, session: &CloudSession) -> Result<(), GatewayError> {
+        *self.0.lock().unwrap() = Some(session.clone());
+        Ok(())
+    }
+
+    fn clear(&self) -> Result<(), GatewayError> {
+        *self.0.lock().unwrap() = None;
+        Ok(())
+    }
+}
+
+/// Lets in everyone, to a database that is not there.
+struct LostCloud;
+
+#[async_trait]
+impl CloudAccounts for LostCloud {
+    async fn sign_in_with_github(&self) -> Result<CloudSession, CloudError> {
+        Ok(CloudSession {
+            token: zeroize::Zeroizing::new("token".into()),
+            profile: somme_application::ports::CloudProfile { login: "someone".into(), name: None, avatar_url: None },
+        })
+    }
+
+    async fn logout(&self, _: &CloudSession) -> Result<(), CloudError> {
+        Ok(())
+    }
+
+    async fn credentials(&self, _: &CloudSession) -> Result<SyncCredentials, CloudError> {
+        Ok(SyncCredentials {
+            url: "http://127.0.0.1:1".into(),
+            token: zeroize::Zeroizing::new("token".into()),
+            expires_at: i64::MAX,
+        })
+    }
+
+    async fn avatar(&self, _: &str) -> Result<Vec<u8>, CloudError> {
+        unimplemented!()
+    }
+
+    async fn github_access(&self, _: &CloudSession) -> Result<GitHubAccess, CloudError> {
+        unimplemented!()
+    }
+
+    async fn renew_github_access(&self, _: &CloudSession, _: &str) -> Result<GitHubAccess, CloudError> {
+        unimplemented!()
+    }
+
+    async fn github_access_page(&self) -> Result<String, CloudError> {
+        unimplemented!()
+    }
+
+    async fn alert(&self, _: &CloudSession, _: &CloudAlert) -> Result<usize, CloudError> {
+        unimplemented!()
+    }
+
+    async fn keep_phone(&self, _: &CloudSession, _: &PhoneAlerts) -> Result<(), CloudError> {
+        unimplemented!()
+    }
+
+    async fn forget_phone(&self, _: &CloudSession, _: &str) -> Result<(), CloudError> {
+        unimplemented!()
+    }
+}
+
+#[tokio::test]
+async fn a_sign_in_without_the_accounts_data_does_not_stay() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::new(dir.path().join("new")).unwrap();
+    let gateway = TursoSync::open(paths, Arc::new(StaticToken(String::new()))).await.unwrap();
+    let repo = Arc::new(SqlRepository::new(gateway.store()));
+    let sync = SyncService::new(
+        gateway,
+        Arc::new(LostCloud),
+        Arc::new(MemorySessions::default()),
+        Arc::new(NoSecret),
+        Arc::new(vault(repo.clone())),
+        Arc::new(NoEvents),
+        repo.clone(),
+    );
+    assert!(sync.sign_in_with_github().await.is_err());
+    assert!(!sync.account().signed_in);
+    assert!(!sync.status().enabled);
 }

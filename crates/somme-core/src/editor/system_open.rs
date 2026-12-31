@@ -2,7 +2,6 @@
 //! system picks for them. Files on a server are downloaded first.
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::terminal::disk::{Disk, DiskError};
 
@@ -67,6 +66,8 @@ pub async fn local_copy(disk: Disk, path: PathBuf) -> Result<PathBuf, DiskError>
 /// run, and Office on Windows opens it in Protected View.
 #[cfg(target_os = "macos")]
 fn mark_downloaded(path: &Path) {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs());
     let mark = format!("0081;{stamp:x};Somme;");
     let set = std::process::Command::new("/usr/bin/xattr")

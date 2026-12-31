@@ -4,9 +4,12 @@ use std::path::PathBuf;
 use anyhow::Context;
 use axum::http::HeaderName;
 
+use crate::push::AppleKey;
+
 const DEFAULT_ADDR: &str = "127.0.0.1:8787";
 const DEFAULT_GROUP: &str = "default";
 const DEFAULT_TOKEN_TTL_DAYS: u32 = 7;
+const PHONE_APP: &str = "app.somme.phone";
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -22,6 +25,8 @@ pub struct Config {
     /// `Fly-Client-IP`). Only set it when a proxy overwrites the header, or
     /// clients could fake it to dodge rate limits.
     pub client_ip_header: Option<HeaderName>,
+    /// For alerts on phones. Without it there are none.
+    pub apple_key: Option<AppleKey>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -50,6 +55,16 @@ impl Config {
                 .map(|v| v.parse())
                 .transpose()
                 .context("SOMME_CLOUD_CLIENT_IP_HEADER is not a header name")?,
+            apple_key: var("APPLE_PUSH_KEY")
+                .map(|pem| {
+                    anyhow::Ok(AppleKey {
+                        pem,
+                        id: var("APPLE_PUSH_KEY_ID").context("APPLE_PUSH_KEY needs APPLE_PUSH_KEY_ID")?,
+                        team: var("APPLE_TEAM_ID").context("APPLE_PUSH_KEY needs APPLE_TEAM_ID")?,
+                        app: PHONE_APP.into(),
+                    })
+                })
+                .transpose()?,
         })
     }
 }

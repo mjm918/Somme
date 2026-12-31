@@ -11,7 +11,9 @@ use async_trait::async_trait;
 use serde::Serialize;
 use somme_application::ports::{GatewayError, OutputSink, PtyGateway, Replay, ShellOptions, StartingShell, TermSize, Terminal};
 
-use super::wire::{self, Here, Kind, Live, Spawn, Started, Which};
+use somme_keep::server::private;
+use somme_keep::wire::{self, Here, Kind, Live, Spawn, Started, Which};
+
 use super::{How, Place, start};
 use crate::pty::{NativePtyGateway, process_cwd};
 
@@ -63,12 +65,12 @@ impl KeptPtyGateway {
             return Ok(link);
         }
         std::fs::create_dir_all(self.place.dir())?;
-        super::server::private(self.place.dir())?;
+        private(self.place.dir())?;
         match &self.how {
             How::Program { program, test_dir } => start::start(program, test_dir.as_deref(), self.place.dir(), &self.place.name)?,
             How::Thread => {
                 let place = self.place.clone();
-                std::thread::spawn(move || super::server::run(&place));
+                std::thread::spawn(move || super::keep(&place));
             }
         }
         let began = Instant::now();
@@ -108,7 +110,7 @@ impl KeptPtyGateway {
         let back = kind == Kind::Attach;
         std::thread::spawn(move || {
             if back {
-                sink.replay(Replay::Begin { marks: started.marks, hooks: started.hooks, memo: started.memo });
+                sink.replay(Replay::Begin { marks: started.marks, hooks: started.hooks, memo: started.memo, goes_on: started.goes_on });
             }
             listen(link, &*sink);
         });
@@ -127,7 +129,7 @@ impl KeptPtyGateway {
 
     /// Goes on with a shell the last Somme left.
     pub fn resume(&self, id: &str, sink: Arc<dyn OutputSink>) -> Result<Arc<dyn Terminal>, GatewayError> {
-        let which = Which { id: id.to_owned() };
+        let which = Which { id: id.to_owned(), ..Which::default() };
         for place in self.place.all() {
             let Ok(here) = Self::ask(&place, Kind::List, &()) else { continue };
             if !here.iter().any(|shell| shell.id == id) {
@@ -208,7 +210,7 @@ impl Terminal for KeptTerminal {
     /// On a link of its own: this one may wait for a program that reads
     /// nothing.
     async fn close(&self) {
-        let which = Which { id: self.started.id.clone() };
+        let which = Which { id: self.started.id.clone(), ..Which::default() };
         if let Err(err) = KeptPtyGateway::ask(&self.place, Kind::End, &which) {
             // The keeper takes no new link from a Somme whose files changed
             // while it was open. This one it has.
@@ -252,6 +254,7 @@ impl PtyGateway for KeptPtyGateway {
             size: size.into(),
             dir: options.dir.and_then(Path::to_str).map(str::to_owned),
             marks: options.marks.map(str::to_owned),
+            vars: None,
         };
         // Once more when the keeper was just going.
         for _ in 0..2 {

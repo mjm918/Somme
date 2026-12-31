@@ -12,7 +12,7 @@ use parking_lot::Mutex;
 use serde_json::{json, Value};
 use somme_application::dto::AutomationInput;
 use somme_automation::schema::{self, problems, Test};
-use somme_automation::{dry, layout, readonly, schedule, templates, Automation, Edge, Node, NodeKind, RunRecord, StartedBy};
+use somme_automation::{dry, layout, readonly, schedule, templates, Automation, Edge, Node, NodeKind, RunRecord, RunStatus, StartedBy};
 use somme_core::ai::{self, Feature};
 use somme_core::automations::runner::{self, Runner, Update};
 use somme_core::automations::{mcp_tools, scheduler, vault};
@@ -114,6 +114,9 @@ pub fn start(app: &state::App) {
                             // An automation on a schedule runs all day: only the
                             // last runs that ended stay here.
                             if record.ended.is_some() && !live.ended.contains(&run) {
+                                if record.status == RunStatus::Failed {
+                                    crate::alerts::run_failed();
+                                }
                                 live.ended.push_back(run);
                                 while live.ended.len() > KEPT_ENDED {
                                     if let Some(old) = live.ended.pop_front() {
@@ -126,6 +129,7 @@ pub fn start(app: &state::App) {
                 }
             }
             send(AutosEvent::Runs);
+            super::news::changed();
         }
     });
     handle.spawn(async move {
@@ -620,6 +624,68 @@ fn run_json(record: &RunRecord, runner: &Runner) -> Value {
         fields.insert("by_words".into(), json!(record.head.by.words()));
     }
     value
+}
+
+/// The runs a phone is shown, newest first: those of this session, and the
+/// newest of each automation before it.
+#[frb(ignore)]
+pub(crate) fn news_runs() -> Vec<Value> {
+    let Ok(runner) = runner() else { return Vec::new() };
+    let live = LIVE.lock();
+    let Some(live) = live.as_ref() else { return Vec::new() };
+    let mut runs: Vec<&RunRecord> = live.runs.values().collect();
+    for latest in live.latest.values() {
+        if !live.runs.contains_key(&latest.head.id) {
+            runs.push(latest);
+        }
+    }
+    runs.sort_by(|a, b| b.started.cmp(&a.started).then_with(|| b.head.id.cmp(&a.head.id)));
+    runs.into_iter().map(|record| brief(run_json(record, &runner))).collect()
+}
+
+/// A run without what its steps gave: that can be long, and a phone shows
+/// how it went only.
+fn brief(mut run: Value) -> Value {
+    let steps = run.get_mut("steps").and_then(Value::as_object_mut);
+    for step in steps.into_iter().flat_map(|steps| steps.values_mut()).filter_map(Value::as_object_mut) {
+        step.remove("result");
+        step.remove("notes");
+        if let Some(Value::String(summary)) = step.get_mut("summary") {
+            if let Some((end, _)) = summary.char_indices().nth(400) {
+                summary.truncate(end);
+            }
+        }
+    }
+    if let Some(head) = run.get_mut("head").and_then(Value::as_object_mut) {
+        head.remove("inputs");
+    }
+    run
+}
+
+/// Starts a saved automation, as the user said on their phone.
+#[frb(ignore)]
+pub(crate) async fn start_saved(id: &str) -> Result<(), String> {
+    let services = state::app().map_err(|err| err.message)?.services.clone();
+    let views = run(async move { services.automations.list().await }).await.map_err(|err| err.to_string())?;
+    let view = views.into_iter().find(|view| view.id.to_string() == id).ok_or("That automation is not on this computer yet.")?;
+    let mut automation = Automation::from_json(&view.document)?;
+    automation.id = view.id.to_string();
+    let runner = runner().map_err(|err| err.message)?;
+    if runner.is_automation_running(&automation.id) {
+        return Err(format!("“{}” runs already.", automation.name));
+    }
+    runner.start(automation, BTreeMap::new(), StartedBy::You).map(|_| ())
+}
+
+/// Stops a run, as the user said on their phone.
+#[frb(ignore)]
+pub(crate) fn stop_run(run: &str) -> Result<(), String> {
+    let runner = runner().map_err(|err| err.message)?;
+    if !runner.is_running(run) {
+        return Err("It has ended already.".into());
+    }
+    runner.cancel(run);
+    Ok(())
 }
 
 /// The newest run of each automation, as JSON: a map from automation id.

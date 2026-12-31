@@ -9,7 +9,7 @@ use flutter_rust_bridge::frb;
 use parking_lot::Mutex;
 use somme_core::editor::tools::Tool;
 use somme_core::editor::{blame, change, jq, markdown, scratch, system_open, text};
-use somme_application::ports::RemoteFs;
+use somme_application::ports::{Progress, RemoteFs};
 use somme_core::terminal::disk::{Disk, DiskError};
 
 use super::app::{run, ApiError};
@@ -149,16 +149,58 @@ pub struct FileDoc {
     pub big: Option<u64>,
 }
 
+/// The files that are on their way from a server: how many bytes came, and
+/// whether they are still wanted.
+static READS: Mutex<Option<HashMap<u64, (u64, bool)>>> = Mutex::new(None);
+
+/// How many bytes came so far of the file [`editor_read`] reads as `watch`.
+#[frb(sync)]
+pub fn editor_read_so_far(watch: u64) -> u64 {
+    READS.lock().as_ref().and_then(|reads| reads.get(&watch)).map_or(0, |(came, _)| *came)
+}
+
+/// The file read as `watch` is not wanted any more.
+#[frb(sync)]
+pub fn editor_read_stop(watch: u64) {
+    if let Some(read) = READS.lock().as_mut().and_then(|reads| reads.get_mut(&watch)) {
+        read.1 = false;
+    }
+}
+
 /// Reads a file as text. With `sudo` it is read as root on the server, with
-/// the user's sudo `password` when sudo asked for one.
-pub async fn editor_read(disk: u64, path: String, kind: TextKind, sudo: bool, password: Option<String>) -> Result<FileDoc, ApiError> {
+/// the user's sudo `password` when sudo asked for one. `watch` is a number of
+/// the caller's own, to ask how far it got and to stop it.
+pub async fn editor_read(
+    disk: u64,
+    path: String,
+    kind: TextKind,
+    sudo: bool,
+    password: Option<String>,
+    watch: Option<u64>,
+) -> Result<FileDoc, ApiError> {
     let disk = disk_of(disk)?;
     let can_sudo = disk.can_sudo() && !sudo;
-    disk.run(move |disk| {
-        let path = Path::new(&path);
-        if sudo { text::read_as_root(disk, path, kind.into(), password.as_deref()) } else { text::read(disk, path, kind.into()) }
-    })
-    .await
+    if let Some(watch) = watch {
+        READS.lock().get_or_insert_with(HashMap::new).insert(watch, (0, true));
+    }
+    let progress: Progress = Arc::new(move |came| {
+        let mut reads = READS.lock();
+        let read = watch.and_then(|watch| reads.as_mut()?.get_mut(&watch));
+        read.is_none_or(|read| {
+            read.0 = came;
+            read.1
+        })
+    });
+    let done = disk
+        .run(move |disk| {
+            let path = Path::new(&path);
+            if sudo { text::read_as_root(disk, path, kind.into(), password.as_deref()) } else { text::read_with(disk, path, kind.into(), progress) }
+        })
+        .await;
+    if let (Some(watch), Some(reads)) = (watch, READS.lock().as_mut()) {
+        reads.remove(&watch);
+    }
+    done
     .map(|read| match read {
         text::FileText::Small(text) => FileDoc { text, big: None },
         text::FileText::Big(text) => FileDoc {
@@ -191,6 +233,7 @@ pub fn editor_opens_outside(path: String) -> bool {
 /// A copy of a file on this computer, for the system's app to open. A file
 /// on a server is downloaded first. Returns where the copy is.
 pub async fn editor_local_copy(disk: u64, path: String) -> Result<String, ApiError> {
+    super::files::may_copy()?;
     let disk = disk_of(disk)?;
     run(system_open::local_copy(disk, PathBuf::from(path)))
         .await

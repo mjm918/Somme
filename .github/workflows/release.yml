@@ -59,7 +59,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   # The Flutter the app is built and tested with.
-  FLUTTER_VERSION: "3.41.6"
+  FLUTTER_VERSION: "3.50.4"
 
 jobs:
   build:

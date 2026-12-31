@@ -184,6 +184,10 @@ pub struct Frame {
     pub shared: bool,
     /// The computer whose window the size fits, if it isn't this one's.
     pub sized_for: Option<String>,
+    /// The server holds the shell: it goes on when Somme is put away.
+    pub held: bool,
+    /// The way to such a shell is gone, and it goes on over there.
+    pub finding: bool,
 }
 
 fn block_info(block: &Block, home: Option<&std::path::Path>) -> BlockInfo {
@@ -458,6 +462,8 @@ pub fn frame(state: &State, from_block: usize, cursor: CursorShapeSetting, curso
         repo: blocks.and_then(|blocks| blocks.repo.as_ref()).map(|repo| repo.full_name()),
         shared: state.is_shared(),
         sized_for: state.sized_for.clone(),
+        held: state.is_held(),
+        finding: state.is_finding(),
     }
 }
 

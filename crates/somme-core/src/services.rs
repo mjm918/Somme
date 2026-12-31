@@ -11,7 +11,7 @@ use somme_application::ports::{
     PromptAnswer, PromptKind, Prompter, SecretStore, SessionStore, SshGateway, SyncState,
 };
 use somme_application::services::{
-    AutomationService, ConnectionPlanner, ForwardService, GroupService, HostService, IdentityService, ImportService, KeyService,
+    AutomationService, BoardService, ConnectionPlanner, ForwardService, GroupService, HostService, IdentityService, ImportService, KeyService,
     KnownHostService, KnownHostsVerifier, Links, NoteService, PreferenceService, SecretService, ScriptService, SessionService, SftpService, SnippetService,
     SyncService, VaultService,
 };
@@ -150,7 +150,8 @@ impl SessionStore for MemorySessionStore {
 /// nothing running behind it, so its shells are its own.
 fn local_shells(data_dir: &std::path::Path) -> Arc<dyn PtyGateway> {
     #[cfg(unix)]
-    if (test_data_dir().is_none() || std::env::var_os("SOMME_DATA_DIR").is_some())
+    if !crate::phone::PHONE
+        && (test_data_dir().is_none() || std::env::var_os("SOMME_DATA_DIR").is_some())
         && let Ok(program) = std::env::current_exe()
     {
         let dir = data_dir.to_owned();
@@ -211,6 +212,7 @@ pub struct Services {
     pub snippets: Arc<SnippetService>,
     pub notes: Arc<NoteService>,
     pub secrets: Arc<SecretService>,
+    pub boards: Arc<BoardService>,
     pub automations: Arc<AutomationService>,
     pub forwards: Arc<ForwardService>,
     pub known_hosts: Arc<KnownHostService>,
@@ -249,6 +251,11 @@ impl Services {
     ) -> anyhow::Result<Self> {
         if test_mode {
             use_test_folder(data_dir.clone());
+        }
+        // Without this phone's own key the folder is new: what the keychain
+        // still has is from before the app was deleted.
+        if crate::phone::PHONE && !test_mode && !data_dir.join(crate::devices::KEY_FILE).exists() {
+            somme_infrastructure::keystore::forget_all().context("cannot clear the keychain")?;
         }
         let paths = DataPaths::new(&data_dir).context("cannot create the app data folder")?;
         let cloud_url = std::env::var("SOMME_CLOUD_URL")
@@ -370,6 +377,7 @@ impl Services {
             automations: Arc::new(AutomationService::new(repo.clone(), vault.clone())),
             notes: Arc::new(NoteService::new(repo.clone())),
             secrets: Arc::new(SecretService::new(repo.clone(), vault.clone())),
+            boards: Arc::new(BoardService::new(repo.clone(), repo.clone(), vault.clone())),
             scripts: Arc::new(ScriptService::new(planner.clone(), ssh.clone(), repo.clone())),
             known_hosts: Arc::new(KnownHostService::new(repo)),
             sftp: Arc::new(SftpService::new(planner, ssh, Arc::new(somme_infrastructure::ftp::FtpConnector), ctx)),

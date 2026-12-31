@@ -6,6 +6,7 @@ members = [
     "crates/somme-infrastructure",
     "crates/somme-elevate",
     "crates/somme-apart",
+    "crates/somme-keep",
     "crates/somme-ai",
     "crates/somme-automation",
     "crates/somme-patch",
@@ -33,6 +34,7 @@ somme-application = { path = "crates/somme-application" }
 somme-infrastructure = { path = "crates/somme-infrastructure" }
 somme-elevate = { path = "crates/somme-elevate" }
 somme-apart = { path = "crates/somme-apart" }
+somme-keep = { path = "crates/somme-keep" }
 somme-ai = { path = "crates/somme-ai" }
 somme-automation = { path = "crates/somme-automation" }
 somme-patch = { path = "crates/somme-patch" }
@@ -99,3 +101,9 @@ strip = true
 [profile.release.build-override]
 strip = false
 
+# The small program for servers: see crates/somme-keep and scripts/build-keep.sh.
+[profile.keep]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1

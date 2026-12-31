@@ -1,5 +1,5 @@
-//! What goes between Somme and the keeper, over a Unix socket: frames of a
-//! kind, a length and a body.
+//! What goes between Somme and the keeper, over a Unix socket, and to a
+//! server over SSH: frames of a kind, a length and a body.
 //!
 //! A keeper outlives the Somme that started it, so after an update an older
 //! one talks to a newer Somme. Kinds and fields are only ever added, never
@@ -13,6 +13,9 @@ use somme_application::ports::TermSize;
 
 /// No frame is longer: a screen written down is at most a few megabytes.
 const MOST: usize = 64 * 1024 * 1024;
+
+/// Why a shell can't be gone on with, in a `No`: it is not there any more.
+pub const ENDED: &str = "That terminal has ended.";
 
 macro_rules! kinds {
     ($($(#[$doc:meta])* $name:ident = $code:literal,)*) => {
@@ -89,11 +92,23 @@ pub struct Spawn {
     pub dir: Option<String>,
     #[serde(default)]
     pub marks: Option<String>,
+    /// The settings the shell starts with, in place of the keeper's own. On a
+    /// server these are of the login that asks, not of the first one ever.
+    #[serde(default)]
+    pub vars: Option<Vec<(String, String)>>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Which {
     pub id: String,
+    /// This Somme has the shell's screen as it was after so many bytes. When
+    /// the rest is still there, only that is sent.
+    #[serde(default)]
+    pub from: Option<u64>,
+    /// Take it from the Somme that shows it now: that one's link is dead, and
+    /// a server may not know for a long time.
+    #[serde(default)]
+    pub take: bool,
 }
 
 /// A shell is there, and this connection is its own now.
@@ -107,6 +122,9 @@ pub struct Started {
     pub pid: Option<u32>,
     #[serde(default)]
     pub memo: Option<String>,
+    /// What follows goes on from [`Which::from`].
+    #[serde(default)]
+    pub goes_on: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -164,6 +182,37 @@ pub fn read(from: &mut impl Read) -> io::Result<Option<(Kind, Vec<u8>)>> {
     }
 }
 
+/// Frames that come in pieces of any length.
+#[derive(Default)]
+pub struct Frames(Vec<u8>);
+
+impl Frames {
+    pub fn push(&mut self, bytes: &[u8]) {
+        self.0.extend_from_slice(bytes);
+    }
+
+    /// The next whole frame of a kind that is known, once all of it is here.
+    pub fn next(&mut self) -> io::Result<Option<(Kind, Vec<u8>)>> {
+        while let Some(head) = self.0.first_chunk::<5>() {
+            let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
+            if len > MOST {
+                return Err(io::Error::other("a frame is too long"));
+            }
+            if self.0.len() < 5 + len {
+                return Ok(None);
+            }
+            let kind = Kind::of(head[0]);
+            let rest = self.0.split_off(5 + len);
+            let mut body = std::mem::replace(&mut self.0, rest);
+            body.drain(..5);
+            if let Some(kind) = kind {
+                return Ok(Some((kind, body)));
+            }
+        }
+        Ok(None)
+    }
+}
+
 pub fn json<T: DeserializeOwned>(body: &[u8]) -> io::Result<T> {
     serde_json::from_slice(body).map_err(io::Error::other)
 }
@@ -187,4 +236,33 @@ pub fn pack(size: TermSize) -> u64 {
 
 pub fn unpack(number: u64) -> TermSize {
     TermSize { cols: (number >> 16) as u16, rows: number as u16 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frames_come_whole_from_pieces_of_any_length() {
+        let mut all = Vec::new();
+        write(&mut all, Kind::Input, b"ls").unwrap();
+        // A kind of a later version is passed over.
+        all.extend_from_slice(&[250, 0, 0, 0, 3, 1, 2, 3]);
+        write(&mut all, Kind::Output, &[7; 300]).unwrap();
+        write(&mut all, Kind::Live, b"").unwrap();
+        for size in [1, 4, 7, all.len()] {
+            let mut frames = Frames::default();
+            let mut got = Vec::new();
+            for piece in all.chunks(size) {
+                frames.push(piece);
+                while let Some(frame) = frames.next().unwrap() {
+                    got.push(frame);
+                }
+            }
+            assert_eq!(got, [(Kind::Input, b"ls".to_vec()), (Kind::Output, vec![7; 300]), (Kind::Live, Vec::new())], "{size}");
+        }
+        let mut frames = Frames::default();
+        frames.push(&[10, 255, 255, 255, 255]);
+        assert!(frames.next().is_err());
+    }
 }

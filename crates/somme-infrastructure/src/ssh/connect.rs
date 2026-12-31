@@ -1,9 +1,10 @@
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use russh::client::{self, Handle};
-use russh::{Disconnect, Preferred};
+use russh::{Disconnect, Preferred, compression};
 use somme_application::ports::{ConnectContext, ConnectPlan, Endpoint, GatewayError};
 
 use crate::ssh::auth::authenticate;
@@ -11,8 +12,14 @@ use crate::ssh::connection_error;
 use crate::ssh::handler::{ClientHandler, RemoteForwards};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
-const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
-const KEEPALIVE_MAX: usize = 3;
+/// A phone changes its network often, and what is on its screen should tell
+/// soon that the way is gone.
+const PHONE: bool = cfg!(any(target_os = "ios", target_os = "android"));
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(if PHONE { 10 } else { 30 });
+const KEEPALIVE_MAX: usize = if PHONE { 2 } else { 3 };
+
+/// How often long work looks whether its connection is still there.
+const LOOK: Duration = Duration::from_millis(500);
 
 pub type SshHandle = Handle<ClientHandler>;
 
@@ -22,12 +29,29 @@ pub struct Connection {
     banner: Arc<Mutex<String>>,
 }
 
+/// What goes over a connection is packed small on a phone: text gets five to
+/// ten times shorter, and a phone's way to a server is often slow. A computer
+/// goes without, for on a quick network the packing itself takes longer.
+static SQUEEZE: AtomicBool = AtomicBool::new(cfg!(any(target_os = "ios", target_os = "android")));
+
+/// Packs what goes over the connections made from here on, or not.
+pub fn squeeze(on: bool) {
+    SQUEEZE.store(on, Ordering::Relaxed);
+}
+
+/// Only after the sign-in, and only where the server takes it.
+const SQUEEZED: &[compression::Name] = &[compression::ZLIB_LEGACY, compression::NONE];
+
 fn config() -> Arc<client::Config> {
+    let mut preferred = Preferred::default();
+    if SQUEEZE.load(Ordering::Relaxed) {
+        preferred.compression = Cow::Borrowed(SQUEEZED);
+    }
     Arc::new(client::Config {
         keepalive_interval: Some(KEEPALIVE_INTERVAL),
         keepalive_max: KEEPALIVE_MAX,
         nodelay: true,
-        preferred: Preferred::default(),
+        preferred,
         ..client::Config::default()
     })
 }
@@ -97,6 +121,21 @@ impl Connection {
 
     pub fn is_closed(&self) -> bool {
         self.hops.iter().any(|h| h.is_closed())
+    }
+
+    /// Waits for `work`, but not on a connection that is gone. Sending waits
+    /// until the server makes room for more, so there it would wait for good.
+    pub async fn while_open<T>(&self, work: impl Future<Output = Result<T, GatewayError>>) -> Result<T, GatewayError> {
+        tokio::pin!(work);
+        loop {
+            tokio::select! {
+                biased;
+                done = &mut work => return done,
+                () = tokio::time::sleep(LOOK) => if self.is_closed() {
+                    return Err(GatewayError::Connection("the connection was lost".into()));
+                },
+            }
+        }
     }
 
     pub async fn disconnect(&self) {

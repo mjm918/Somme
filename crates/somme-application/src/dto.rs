@@ -236,6 +236,42 @@ pub struct SecretProjectInput {
     pub auto: Option<String>,
 }
 
+/// A board kept in Somme, without what is on it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardView {
+    pub id: Id,
+    pub name: String,
+    /// How many things are on it.
+    pub count: usize,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// What is on a board kept in Somme.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardContent {
+    pub board: BoardView,
+    /// Each thing as the app writes it, in the order they are drawn.
+    pub items: Vec<String>,
+}
+
+/// A change to a board kept in Somme. A new board when there is none with
+/// this id.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardChange {
+    /// None keeps the name it has.
+    pub name: Option<String>,
+    /// The ids of its things, in the order they are drawn.
+    pub order: Vec<String>,
+    /// New and changed things: their id, and the thing as the app writes it.
+    pub put: Vec<(String, String)>,
+    /// The things taken away.
+    pub drop: Vec<String>,
+}
+
 /// A secret without its value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -540,6 +576,9 @@ pub enum PromptKindView {
         os: String,
         tabs: bool,
     },
+    Keep {
+        host: String,
+    },
 }
 
 impl From<PromptKind> for PromptKindView {
@@ -570,6 +609,7 @@ impl From<PromptKind> for PromptKindView {
                 previous_fingerprint,
             },
             PromptKind::Device { name, os, tabs } => Self::Device { name, os, tabs },
+            PromptKind::Keep { host } => Self::Keep { host },
         }
     }
 }

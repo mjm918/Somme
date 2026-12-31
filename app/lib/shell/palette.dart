@@ -10,6 +10,7 @@ import '../features/notes/note_sheet.dart';
 import '../features/notes/notes_model.dart';
 import '../core/core.dart';
 import '../core/work_tab.dart';
+import '../features/board/board_keep.dart';
 import '../features/editor/editor_actions.dart';
 import '../features/editor/editor_model.dart';
 import '../features/terminal/term_controller.dart';
@@ -538,6 +539,8 @@ class _PaletteState extends State<_Palette> {
       for (final s in Section.values) _Entry(title: 'Go to ${s.label}', detail: _goKeys(s), kind: 'Command', icon: s.icon, run: () => work.go(s)),
       if (core.vault.unlocked)
         _Entry(title: 'Lock Saved Servers and Keys', detail: os.appShortcutLabel('L', shift: true), kind: 'Command', icon: LucideIcons300.lock, run: lockVault),
+      for (final board in keptBoards.all)
+        _Entry(title: board.name, kind: 'Board', icon: LucideIcons300.presentation, run: () => work.openKept(board.id)),
       for (final s in lib.snippets)
         _Entry(
           title: s.label,

@@ -21,7 +21,9 @@ use alacritty_terminal::vte::ansi::Processor;
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use parking_lot::Mutex;
-use somme_application::ports::{OutputSink, Replay, ShellOptions, TermSize};
+use somme_application::error::AppError;
+use somme_application::ports::{GatewayError, OutputSink, Replay, ShellOptions, TermSize};
+use somme_application::services::OnServer;
 use somme_domain::Id;
 use tokio::sync::mpsc as io_mpsc;
 use tokio::task::JoinHandle;
@@ -125,6 +127,9 @@ pub enum SessionEvent {
     PhaseChanged,
     /// The shell moved in or out of a GitHub repository.
     RepoChanged,
+    /// A command is done after running this many seconds. Not said of one on
+    /// another of the user's computers, which says it itself.
+    CommandEnded { seconds: u32 },
 }
 
 /// Whoever shows the terminal. Calls come from background threads and must
@@ -190,6 +195,7 @@ impl Blocks {
 enum Output {
     Data(Vec<u8>),
     Replay(Replay),
+    Lost(String),
     Closed(Option<String>),
 }
 
@@ -210,6 +216,10 @@ impl OutputSink for ChannelSink {
 
     fn closed(&self, reason: Option<String>) {
         let _ = self.0.unbounded_send(Output::Closed(reason));
+    }
+
+    fn lost(&self, reason: String) {
+        let _ = self.0.unbounded_send(Output::Lost(reason));
     }
 
     fn replay(&self, piece: Replay) {
@@ -430,6 +440,28 @@ impl Session {
         watcher: Arc<dyn SessionWatcher>,
     ) -> Self {
         Self::start(SessionTarget::Local, false, Some(kept), start_dir, services, settings, watcher)
+    }
+
+    /// Goes on with a shell a server holds, by the name [`State::kept`] gave
+    /// before. Reconnecting after it ended starts a new one.
+    pub fn resume_ssh(
+        host_id: Id,
+        label: String,
+        kept: String,
+        services: Arc<Services>,
+        settings: Arc<SettingsStore>,
+        watcher: Arc<dyn SessionWatcher>,
+    ) -> Self {
+        Self::start(SessionTarget::Ssh { host_id, label }, false, Some(kept), None, services, settings, watcher)
+    }
+
+    /// Finds out in the background whether the connection still works, as
+    /// after the phone slept. One that doesn't ends.
+    pub fn check(&self) {
+        let (services, id) = self.look_only(|state| (state.services.clone(), state.session_id));
+        if let Some(id) = id {
+            runtime::handle().spawn(async move { services.sessions.check(id).await });
+        }
     }
 
     fn start(
@@ -722,17 +754,23 @@ impl State {
         self.io = Some(io_tx);
         self.session_id = None;
         self.status = Status::Connecting;
-        self.started_at = Instant::now();
-        self.unfinished = Unfinished::default();
-        self.led = false;
-        self.sized_for = None;
-        self.set_size(self.view);
+        // The screen stays, and so does all that is known of it.
+        let goes_on = self.past.will_go_on();
+        if !goes_on {
+            self.started_at = Instant::now();
+            self.unfinished = Unfinished::default();
+            self.led = false;
+            self.sized_for = None;
+            self.set_size(self.view);
+        }
         let resume = self.past.start();
         // A new secret for each shell, so output from programs cannot fake marks.
         let token = (self.blocks.is_some() && resume.is_none()).then(|| uuid::Uuid::new_v4().simple().to_string());
-        self.scanner = token.as_deref().map(MarkScanner::new).unwrap_or_default();
+        if !goes_on {
+            self.scanner = token.as_deref().map(MarkScanner::new).unwrap_or_default();
+        }
         let size = self.size;
-        if let Some(blocks) = self.blocks.as_mut() {
+        if let Some(blocks) = self.blocks.as_mut().filter(|_| !goes_on) {
             if let Some(block) = blocks.live_mut() {
                 block.finish(-1, size);
             }
@@ -782,7 +820,7 @@ impl State {
             let sink: Arc<dyn OutputSink> = Arc::new(ChannelSink(output_tx));
             let sessions = services.sessions.clone();
             let opened = match target {
-                SessionTarget::Local if let Some(kept) = &resume => sessions.resume_local(kept, move |_| sink),
+                SessionTarget::Local if let Some(resume) = &resume => sessions.resume_local(&resume.kept, move |_| sink),
                 SessionTarget::Local => {
                     // A shell with administrator rights looks for programs
                     // where root does, and nowhere else: folders of the
@@ -798,7 +836,11 @@ impl State {
                         sessions.open_local(size, options, move |_| sink)
                     }
                 }
-                SessionTarget::Ssh { host_id, .. } => sessions.open_ssh(host_id, size, token.as_deref(), admin, move |_| sink).await,
+                SessionTarget::Ssh { host_id, .. } => {
+                    let resume = resume.as_ref().map(|resume| (&*resume.kept, resume.from));
+                    let how = OnServer { size, marks: token.as_deref(), root: admin, resume };
+                    sessions.open_ssh(host_id, how, move |_| sink).await
+                }
                 SessionTarget::Device { id, tab: Some(tab), .. } => {
                     sessions.join_device(&id, tab, size, token.as_deref().unwrap_or_default(), move |_| sink).await
                 }
@@ -816,7 +858,10 @@ impl State {
                 match opened {
                     Ok(id) => {
                         state.session_id = Some(id);
-                        state.past.kept = services.sessions.kept(id).is_some();
+                        let kept = services.sessions.kept(id);
+                        state.past.kept = kept.is_some();
+                        state.past.writes = state.past.kept && state.is_local();
+                        state.past.name = kept.filter(|_| !state.is_local());
                         // Values hidden before stay hidden in a new shell.
                         if !resumed && !state.masker.is_empty() {
                             state.keep_memo();
@@ -837,9 +882,17 @@ impl State {
                         }
                         runtime::handle().spawn(write_loop(services, id, io_rx));
                     }
+                    // The server was restarted, or it was ended there.
+                    Err(AppError::Gateway(GatewayError::Ended)) if resumed => {
+                        state.closed(Some("This terminal ended while Somme was away.".into()));
+                    }
                     Err(err) => {
                         state.io = None;
-                        state.past.end();
+                        if state.is_local() {
+                            state.past.end();
+                        } else {
+                            state.past.failed(matches!(err, AppError::Gateway(GatewayError::Connection(_))));
+                        }
                         state.status = Status::Failed(err.to_string());
                         if let Some(log) = state.log.as_mut() {
                             log.note(&format!("Connection failed: {err}"));
@@ -921,6 +974,7 @@ impl State {
                 }
                 self.closed(reason);
             }
+            Output::Lost(reason) => self.lost(reason),
         }
     }
 
@@ -941,7 +995,7 @@ impl State {
             self.status = Status::Connected;
             self.emit(SessionEvent::StatusChanged);
         }
-        if let Some(log) = self.log.as_mut().filter(|_| !self.past.replaying) {
+        if let Some(log) = self.log.as_mut().filter(|_| !self.past.replaying || self.past.goes_on) {
             log.write(&bytes);
         }
         if self.blocks.is_some() {
@@ -1003,6 +1057,7 @@ impl State {
         let keep_history = self.settings.read(|s| s.keep_history);
         let history = self.settings.read(|s| s.scrollback_lines).max(1_000);
         let now = self.past.now();
+        let mut ended = None;
         let Some(blocks) = self.blocks.as_mut() else { return };
         match mark {
             Mark::Prompt { exit, cwd } => {
@@ -1020,6 +1075,9 @@ impl State {
                 }
                 if let Some(block) = blocks.live_mut() {
                     block.finish_at(exit, size, now);
+                    if let BlockState::Done { took, .. } = block.state {
+                        ended = u32::try_from(took.as_secs()).ok();
+                    }
                     if blocks::clears_screen(&block.command) {
                         blocks.list.clear();
                         self.layout_epoch += 1;
@@ -1088,6 +1146,9 @@ impl State {
             _ => return,
         }
         self.emit(SessionEvent::PhaseChanged);
+        if let Some(seconds) = ended.filter(|_| matches!(self.target, SessionTarget::Local | SessionTarget::Ssh { .. })) {
+            self.emit(SessionEvent::CommandEnded { seconds });
+        }
     }
 
     /// Looks up the branch and changes for the shell's folder in the background.
@@ -1489,7 +1550,7 @@ impl State {
                 block.resize(size);
             }
         }
-        if let Some(log) = self.log.as_mut().filter(|_| !self.past.replaying) {
+        if let Some(log) = self.log.as_mut().filter(|_| !self.past.replaying || self.past.goes_on) {
             log.resize(size.columns, size.lines);
         }
         if let Some(io) = self.io.as_ref().filter(|_| !self.is_joined() && !self.past.replaying) {

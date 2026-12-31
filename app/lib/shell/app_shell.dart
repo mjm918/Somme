@@ -18,6 +18,7 @@ import '../features/editor/editor_actions.dart';
 import '../features/editor/editor_model.dart' show EditorFile, EditorGroup;
 import '../features/editor/editor_pane.dart';
 import '../features/editor/file_menu.dart';
+import '../features/board/board_keep.dart';
 import '../features/board/board_present.dart';
 import '../features/board/board_tab.dart';
 import '../features/board/board_view.dart';
@@ -612,7 +613,7 @@ class _TabListState extends State<_TabList> {
     // A board groups with its folder, or with the other new ones.
     if (tab is BoardTab) {
       final path = tab.path;
-      if (path == null || tab.scratch) return (key: 'boards', name: 'Boards', full: 'Boards not saved yet', icon: LucideIcons300.presentation);
+      if (path == null || tab.scratch) return (key: 'boards', name: 'Boards', full: 'Boards', icon: LucideIcons300.presentation);
       final dir = path.substring(0, path.lastIndexOf('/').clamp(0, path.length));
       final short = dir.startsWith('/private/') ? dir.substring(8) : dir;
       return (key: 'dir $short', name: _shortFolder(short), full: short, icon: LucideIcons300.folder);
@@ -1718,6 +1719,10 @@ class _LookChatSlot extends StatelessWidget {
 /// setting says to.
 Future<void> askToClose(BuildContext context, WorkTab tab) async {
   final work = core.work;
+  if (tab is BoardTab) {
+    await tab.settle();
+    if (!context.mounted) return;
+  }
   if (work.hasChanges(tab)) {
     final yes = await confirm(
       context,
@@ -1817,6 +1822,11 @@ class _NewTabButton extends StatelessWidget {
         MenuEntry('Text Editor', icon: LucideIcons300.filePen, hint: os.appShortcutLabel('N'), onTap: work.newEditor),
         MenuEntry('Board', icon: LucideIcons300.presentation, hint: os.appShortcutMoreLabel('N'), onTap: work.newBoard),
         MenuEntry('Open File…', icon: LucideIcons300.folderOpen, hint: os.appShortcutLabel('O'), onTap: work.pickFiles),
+        // The boards kept in Somme. Search has all of them.
+        if (keptBoards.all.isNotEmpty) ...[
+          MenuEntry.divider,
+          for (final board in keptBoards.all.take(6)) MenuEntry(board.name, icon: LucideIcons300.presentation, onTap: () => work.openKept(board.id)),
+        ],
       ],
     );
     return ListenableBuilder(
@@ -2033,6 +2043,11 @@ class _TabChipState extends State<_TabChip> {
           ),
         ],
         if (shown != null) ...[MenuEntry.divider, ...fileEntries(shown.path, local: shown.local)],
+        if (tab is BoardTab && tab.kept != null) ...[
+          MenuEntry.divider,
+          MenuEntry('Save as File…', icon: LucideIcons300.download, onTap: () => tab.save(askWhere: true)),
+          MenuEntry('Delete Board…', icon: LucideIcons300.trash2, danger: true, onTap: () => _deleteBoard(context, tab)),
+        ],
         MenuEntry.divider,
         MenuEntry('Close Tab', icon: LucideIcons300.x, hint: os.appShortcutMoreLabel('W'), onTap: () => askToClose(context, tab)),
         MenuEntry('Close Other Tabs', onTap: others ? () => closeWhere((i) => i != here) : null),
@@ -2040,6 +2055,18 @@ class _TabChipState extends State<_TabChip> {
         MenuEntry('Close All Tabs', onTap: others || !tab.pinned ? () => closeWhere((_) => true) : null),
       ],
     );
+  }
+
+  Future<void> _deleteBoard(BuildContext context, BoardTab tab) async {
+    final kept = tab.kept;
+    if (kept == null) return;
+    final yes = await confirm(
+      context,
+      title: 'Delete “${kept.name}”?',
+      text: 'It goes from all your devices. This can not be undone.',
+      action: 'Delete',
+    );
+    if (yes) await core.work.deleteKept(kept.id);
   }
 
   /// A tab's name in the list down the side. Its folder is the group's

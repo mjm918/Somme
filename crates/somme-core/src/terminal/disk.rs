@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use somme_application::ports::{GatewayError, RemoteFs, RemoteHit};
+use somme_application::ports::{GatewayError, Progress, RemoteFs, RemoteHit};
 
 use crate::runtime;
 
@@ -185,6 +185,15 @@ impl Disk {
         }
     }
 
+    /// [`Disk::read`] of a file on a server, telling `progress` how far it
+    /// got. It stops when that says false.
+    pub fn read_with(&self, path: &Path, limit: u64, progress: Progress) -> Result<Vec<u8>, DiskError> {
+        match self {
+            Disk::Local => self.read(path, limit),
+            Disk::Remote { files, .. } => Ok(block(files.read_with(&remote(path), limit, progress))?),
+        }
+    }
+
     /// A file's size. Folders are refused, and on this computer so is anything
     /// that is not a plain file, like a device or a pipe, as reading it may
     /// never end. A server doesn't tell those apart, so read them with a limit.
@@ -342,7 +351,7 @@ impl Disk {
     /// can be brought back. A server has no Trash.
     pub fn remove(&self, path: &Path, is_dir: bool) -> Result<(), DiskError> {
         match self {
-            Disk::Local => trash::delete(path).map_err(|err| DiskError::Other(format!("Could not move it to the Trash: {err}"))),
+            Disk::Local => crate::bin::throw_away(path).map_err(|err| DiskError::Other(format!("Could not move it to the Trash: {err}"))),
             Disk::Remote { files, .. } => Ok(block(files.remove(&remote(path), is_dir))?),
         }
     }

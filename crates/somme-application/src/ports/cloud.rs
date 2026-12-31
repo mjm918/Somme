@@ -36,6 +36,42 @@ pub struct GitHubAccess {
     pub refresh: Option<Zeroizing<String>>,
 }
 
+/// What a phone is told about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum About {
+    /// Something waits for the user's yes.
+    Ask,
+    /// A run of an automation failed.
+    Failed,
+    /// A long command is done.
+    Ended,
+}
+
+/// What this computer says for the user's phones. It goes through Somme's
+/// server, so it holds nothing of what runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CloudAlert {
+    pub about: About,
+    /// This computer's name, and what the user's devices know it by.
+    pub name: String,
+    pub on: String,
+    /// How long a command ran.
+    pub seconds: u32,
+}
+
+/// Where this phone gets alerts, and which it wants.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PhoneAlerts {
+    /// The phone maker's name for Somme on this phone.
+    pub token: String,
+    /// Somme came from Xcode and not from the store.
+    pub trial: bool,
+    pub asks: bool,
+    pub fails: bool,
+    /// Commands that ran at least this many seconds. None is no command.
+    pub ends_after: Option<u32>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum CloudError {
     #[error("{0}")]
@@ -71,6 +107,11 @@ pub trait CloudAccounts: Send + Sync {
     /// The github.com page where the user picks which organizations Somme
     /// may see, after the first grant.
     async fn github_access_page(&self) -> Result<String, CloudError>;
+    /// Tells the account's phones. Gives how many were told.
+    async fn alert(&self, session: &CloudSession, alert: &CloudAlert) -> Result<usize, CloudError>;
+    /// Has this phone get alerts, or changes which.
+    async fn keep_phone(&self, session: &CloudSession, phone: &PhoneAlerts) -> Result<(), CloudError>;
+    async fn forget_phone(&self, session: &CloudSession, token: &str) -> Result<(), CloudError>;
 }
 
 /// Keeps one secret, like the GitHub token, in the system keychain.

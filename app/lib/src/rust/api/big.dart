@@ -6,6 +6,7 @@
 import '../frb_generated.dart';
 import 'app.dart';
 import 'editor.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `big_keep`, `change`, `kept`, `search_done`, `search`, `signed`, `small`, `state`
@@ -53,6 +54,10 @@ BigState? bigClick({required int id, required int line, required int at, require
 /// The pointer moved with the button down: the selection reaches to there.
 BigState? bigDrag({required int id, required int line, required int at, required int skip, required int take}) =>
     RustLib.instance.api.crateApiBigBigDrag(id: id, line: line, at: at, skip: skip, take: take);
+
+/// Takes hold of the selection's start, or of its end: [`big_drag`] moves
+/// that one, and the other stays.
+BigState? bigHold({required int id, required bool start}) => RustLib.instance.api.crateApiBigBigHold(id: id, start: start);
 
 /// Puts the cursor at the start of `line`, counting from 1.
 BigState? bigGoToLine({required int id, required int line}) => RustLib.instance.api.crateApiBigBigGoToLine(id: id, line: line);
@@ -219,6 +224,11 @@ class BigState {
   final int changes;
   final int bytes;
 
+  /// Bytes of the selection, and the lines it starts and ends on.
+  final int selectedBytes;
+  final int fromLine;
+  final int toLine;
+
   const BigState({
     required this.lines,
     required this.cursorLine,
@@ -230,6 +240,9 @@ class BigState {
     required this.canRedo,
     required this.changes,
     required this.bytes,
+    required this.selectedBytes,
+    required this.fromLine,
+    required this.toLine,
   });
 
   @override
@@ -243,7 +256,10 @@ class BigState {
       canUndo.hashCode ^
       canRedo.hashCode ^
       changes.hashCode ^
-      bytes.hashCode;
+      bytes.hashCode ^
+      selectedBytes.hashCode ^
+      fromLine.hashCode ^
+      toLine.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -259,5 +275,8 @@ class BigState {
           canUndo == other.canUndo &&
           canRedo == other.canRedo &&
           changes == other.changes &&
-          bytes == other.bytes;
+          bytes == other.bytes &&
+          selectedBytes == other.selectedBytes &&
+          fromLine == other.fromLine &&
+          toLine == other.toLine;
 }

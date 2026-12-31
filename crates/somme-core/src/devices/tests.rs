@@ -335,3 +335,87 @@ fn an_older_somme_says_nothing_about_files() {
     let answer: wire::Answer = serde_json::from_str(r#"{"answer":"yes","hooks":true}"#).unwrap();
     assert_eq!(answer, wire::Answer::Yes { hooks: true, files: false });
 }
+
+/// A desk with one question on it.
+struct OneQuestion {
+    news: Mutex<news::News>,
+    changes: tokio::sync::watch::Sender<u64>,
+    heard: Mutex<Vec<(news::Say, String)>>,
+}
+
+impl OneQuestion {
+    fn new() -> Arc<Self> {
+        let ask = news::Question { id: 7, who: "An agent".into(), script: "x".repeat(news::MOST_SCRIPT + 5), ..Default::default() };
+        Arc::new(Self {
+            news: Mutex::new(news::News { asks: vec![ask], runs: vec![serde_json::json!({"status": "running"})] }),
+            changes: tokio::sync::watch::channel(0).0,
+            heard: Mutex::default(),
+        })
+    }
+}
+
+#[async_trait]
+impl Desk for OneQuestion {
+    fn news(&self) -> news::News {
+        self.news.lock().clone()
+    }
+
+    fn changes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    async fn say(&self, what: news::Say, from: &str) -> std::result::Result<(), String> {
+        self.heard.lock().push((what.clone(), from.to_owned()));
+        let news::Say::Answer { id, .. } = what else { return Err("There is no such run.".into()) };
+        self.news.lock().asks.retain(|ask| ask.id != id);
+        self.changes.send_modify(|count| *count += 1);
+        Ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_sees_what_waits_and_answers_it_after_an_always() {
+    let account = open_account("correct horse").await;
+    let (phone, _a) = computer(&account, Person::says(&[]));
+    let person = Person::says(&[PromptAnswer::Accept, PromptAnswer::Answers(vec!["always".into()])]);
+    let (there, _b) = computer(&account, person.clone());
+    let desk = OneQuestion::new();
+    there.set_desk(desk.clone());
+    there.set_allowed(true).await.unwrap();
+    there.refresh().await.unwrap();
+    phone.refresh().await.unwrap();
+    phone.learn(there.address().await.unwrap());
+    let id = there.id();
+
+    // Nobody there is asked, and a yes for one time is not enough.
+    assert!(matches!(phone.watch(&id, |_| {}).await, Err(news::NoNews::Asks)));
+    assert_eq!(person.times_asked(), 0);
+    phone.open_there(&id, true).await.unwrap();
+    assert!(matches!(phone.watch(&id, |_| {}).await, Err(news::NoNews::Asks)));
+    there.once.lock().clear();
+    phone.open_there(&id, true).await.unwrap();
+
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let heard = told.clone();
+    let watch = phone.watch(&id, move |one| heard.lock().push(one)).await.unwrap_or_else(|no| panic!("{no:?}"));
+    let first = told.lock()[0].clone();
+    let news::Told::News(first) = first else { panic!("{first:?}") };
+    assert_eq!((first.asks[0].id, first.runs.len()), (7, 1));
+    assert_eq!(first.asks[0].script.chars().count(), news::MOST_SCRIPT + 2);
+
+    watch.say(news::Say::Answer { id: 7, allow: true }).unwrap();
+    until("the answer, and the question gone", || told.lock().len() == 3).await;
+    assert_eq!(told.lock()[1], news::Told::Done(None));
+    assert!(matches!(&told.lock()[2], news::Told::News(news) if news.asks.is_empty()));
+    assert_eq!(desk.heard.lock()[0], (news::Say::Answer { id: 7, allow: true }, phone.name().to_owned()));
+    watch.say(news::Say::Stop { run: "x".into() }).unwrap();
+    until("why not", || told.lock().len() == 4).await;
+    assert_eq!(told.lock()[3], news::Told::Done(Some("There is no such run.".into())));
+
+    // Told to ask again, the phone hears no more and is not obeyed.
+    there.forget(&phone.id()).unwrap();
+    let _ = watch.say(news::Say::Answer { id: 7, allow: true });
+    until("the link to end", || told.lock().last() == Some(&news::Told::Gone)).await;
+    assert_eq!(desk.heard.lock().len(), 2);
+    assert!(matches!(phone.watch(&id, |_| {}).await, Err(news::NoNews::Asks)));
+}

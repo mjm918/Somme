@@ -1,4 +1,5 @@
 mod automation;
+mod board;
 mod group;
 pub mod host;
 mod identity;
@@ -11,6 +12,7 @@ mod ssh_key;
 mod vault;
 
 pub use automation::Automation;
+pub use board::{Board, BoardPart};
 pub use group::Group;
 pub use host::{Host, Protocol};
 pub use identity::Identity;

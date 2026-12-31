@@ -156,6 +156,19 @@ impl Endpoint {
         }
     }
 
+    /// Copies a file, or a folder with everything in it, within a server. The
+    /// server does it by itself: nothing comes to this device. Refuses a
+    /// `to` that is taken.
+    pub async fn copy(self, services: &Services, from: &str, to: &str, sudo: Option<&Sudo>) -> FsResult<()> {
+        if let Some(sudo) = sudo {
+            return Ok(self.root(services)?.as_root(RootChange::Copy { from, to }, sudo.password.as_deref(), None).await?);
+        }
+        match self.fs(services)? {
+            None => Err(DiskError::Other("Files are copied this way on a server only.".into())),
+            Some(fs) => Ok(fs.copy(from, to).await?),
+        }
+    }
+
     /// Deletes a file or folder. On this computer it goes to the Trash, so it
     /// can be brought back. A server has no Trash.
     pub async fn remove(self, services: &Services, entry: &SftpEntryView, sudo: Option<&Sudo>) -> FsResult<()> {
@@ -168,7 +181,7 @@ impl Endpoint {
         match self.fs(services)? {
             None => {
                 let path = PathBuf::from(&entry.path);
-                tokio::task::spawn_blocking(move || trash::delete(&path))
+                tokio::task::spawn_blocking(move || crate::bin::throw_away(&path))
                     .await
                     .map_err(other)?
                     .map_err(|err| DiskError::Other(format!("Could not move it to the Trash: {err}")))

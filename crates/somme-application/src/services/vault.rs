@@ -127,6 +127,15 @@ impl VaultService {
         self.status().await
     }
 
+    /// Forgets the open key, and leaves the one the system keeps: the next
+    /// [`Self::status`] asks for that again. For a phone that was put away.
+    pub async fn rest(&self) -> AppResult<VaultStatus> {
+        self.set_key(None);
+        let initialized = self.repo.load().await?.is_some();
+        self.auto_unlock_tried.store(false, Ordering::SeqCst);
+        Ok(VaultStatus { initialized, unlocked: false })
+    }
+
     pub async fn revalidate(&self) -> AppResult<VaultStatus> {
         let still_valid = match (self.repo.load().await?, self.current_key()) {
             (Some(meta), Some(key)) => self.opens_check(&key, &meta),
@@ -321,6 +330,24 @@ mod tests {
         assert!(keys.load().is_some());
         let restarted = service(repo, keys);
         assert!(restarted.status().await.unwrap().unlocked);
+    }
+
+    #[tokio::test]
+    async fn a_vault_at_rest_opens_with_the_kept_key_only() {
+        let repo = Arc::new(MemoryVault::default());
+        let keys = Arc::new(MemoryKeys::default());
+        let vault = service(repo.clone(), keys.clone());
+        vault.setup("long password", true).await.unwrap();
+        let status = vault.rest().await.unwrap();
+        assert!(status.initialized && !status.unlocked && !vault.is_unlocked());
+        assert!(matches!(vault.seal("x"), Err(AppError::VaultLocked)));
+        assert!(vault.status().await.unwrap().unlocked, "the kept key opens it");
+
+        // With no key kept, only the master password does.
+        vault.unlock("long password", false).await.unwrap();
+        vault.rest().await.unwrap();
+        assert!(!vault.status().await.unwrap().unlocked);
+        assert!(vault.unlock("long password", false).await.unwrap().unlocked);
     }
 
     /// The screen read "no vault yet" before sync brought the account's

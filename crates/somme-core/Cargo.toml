@@ -50,7 +50,6 @@ ropey = { version = "=2.0.0-beta.1", features = ["metric_chars", "metric_lines_l
 reqwest.workspace = true
 # MCP servers' tools, for agents: the official client.
 rmcp = { version = "3.8", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"] }
-trash = "5"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -61,10 +60,14 @@ tokio-util.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
-# Speech to text for the voice button: whisper.cpp, and the microphone.
+zeroize.workspace = true
+
+# What a phone has none of: the Trash, and speech to text for the voice
+# button (whisper.cpp, and the microphone).
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+trash = "5"
 whisper-rs = "0.16"
 cpal = "0.18"
-zeroize.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 whisper-rs = { version = "0.16", features = ["metal"] }

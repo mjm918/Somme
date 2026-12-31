@@ -1,6 +1,7 @@
 # Somme Cloud on Fly.io. Deploy from the repo root: fly deploy --ha=false
 # Secrets (set with `fly secrets`): TURSO_API, TURSO_ORG, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET,
-# optional TURSO_GROUP.
+# optional TURSO_GROUP, and for alerts on phones APPLE_PUSH_KEY (the text of
+# the .p8 file), APPLE_PUSH_KEY_ID and APPLE_TEAM_ID.
 app = "somme-cloud"
 primary_region = "sin"
 

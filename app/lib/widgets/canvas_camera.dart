@@ -109,24 +109,47 @@ class CanvasMotion {
 
   // ---------------------------------------------------------------- fingers
 
-  void pinchStart(PointerPanZoomStartEvent e) {
-    stop();
-    _pinchFrom = camera.zoom;
-    _pinched = false;
-    _pinchAt = e.localPosition;
-    _tracker = VelocityTracker.withKind(PointerDeviceKind.trackpad);
-  }
+  void pinchStart(PointerPanZoomStartEvent e) => _start(e.localPosition, PointerDeviceKind.trackpad);
 
   void pinchUpdate(PointerPanZoomUpdateEvent e) {
     _pinchAt = e.localPosition;
-    if ((e.scale - 1).abs() > .01) _pinched = true;
-    _tracker.addPosition(e.timeStamp, e.pan);
-    final z = _soft(_pinchFrom * e.scale);
-    final pan = _pinchAt - (_pinchAt - camera.pan) * (z / camera.zoom) + e.localPanDelta;
+    _follow(e.scale, e.localPanDelta, e.timeStamp, e.pan);
+  }
+
+  void pinchEnd(PointerPanZoomEndEvent e) => _end();
+
+  /// Fingers on the glass itself: [at] is the middle of them. Call it again
+  /// when one more comes or one goes.
+  void touchStart(Offset at) => _start(at, PointerDeviceKind.touch);
+
+  /// They moved [by] since the last time, and are [scale] times as far apart
+  /// as when they came.
+  void touchMove(Offset at, Offset by, double scale, Duration time) {
+    // The zoom is about where they were: what is under them moves with them.
+    _pinchAt = at - by;
+    _follow(scale, by, time, at);
+    _pinchAt = at;
+  }
+
+  void touchEnd() => _end();
+
+  void _start(Offset at, PointerDeviceKind kind) {
+    stop();
+    _pinchFrom = camera.zoom;
+    _pinched = false;
+    _pinchAt = at;
+    _tracker = VelocityTracker.withKind(kind);
+  }
+
+  void _follow(double scale, Offset by, Duration time, Offset way) {
+    if ((scale - 1).abs() > .01) _pinched = true;
+    _tracker.addPosition(time, way);
+    final z = _soft(_pinchFrom * scale);
+    final pan = _pinchAt - (_pinchAt - camera.pan) * (z / camera.zoom) + by;
     camera.place(pan, z);
   }
 
-  void pinchEnd(PointerPanZoomEndEvent e) {
+  void _end() {
     final z = camera.zoom.clamp(camera.smallest, camera.biggest).toDouble();
     if (z != camera.zoom) {
       // Past the end: back to it.

@@ -1,5 +1,5 @@
 use somme_domain::{
-    Automation, Group, Host, Id, Identity, KnownHost, Note, PortForward, Protocol, RepositoryError, Sealed, Secret, Snippet, SshKey,
+    Automation, Board, BoardPart, Group, Host, Id, Identity, KnownHost, Note, PortForward, Protocol, RepositoryError, Sealed, Secret, Snippet, SshKey,
 };
 use turso::{Row, Value};
 
@@ -347,6 +347,51 @@ impl SqlEntity for Secret {
             document: r.sealed(1)?,
             created_at: r.int(2)?,
             updated_at: r.int(3)?,
+        })
+    }
+}
+
+impl SqlEntity for Board {
+    const TABLE: &'static str = "boards";
+    const COLUMNS: &'static [&'static str] = &["id", "document", "created_at", "updated_at"];
+
+    fn id(&self) -> Id {
+        self.id
+    }
+
+    fn values(&self) -> Vec<Value> {
+        vec![id(self.id), sealed(Some(&self.document)), int(self.created_at), int(self.updated_at)]
+    }
+
+    fn from_row(r: &RowReader<'_>) -> Result<Self, RepositoryError> {
+        Ok(Self {
+            id: r.id(0)?,
+            document: r.sealed(1)?,
+            created_at: r.int(2)?,
+            updated_at: r.int(3)?,
+        })
+    }
+}
+
+impl SqlEntity for BoardPart {
+    const TABLE: &'static str = "board_parts";
+    const COLUMNS: &'static [&'static str] = &["id", "board_id", "picture", "updated_at", "document"];
+
+    fn id(&self) -> Id {
+        self.id
+    }
+
+    fn values(&self) -> Vec<Value> {
+        vec![id(self.id), id(self.board_id), int(self.picture), int(self.updated_at), sealed(Some(&self.document))]
+    }
+
+    fn from_row(r: &RowReader<'_>) -> Result<Self, RepositoryError> {
+        Ok(Self {
+            id: r.id(0)?,
+            board_id: r.id(1)?,
+            picture: r.int(2)? != 0,
+            updated_at: r.int(3)?,
+            document: r.sealed(4)?,
         })
     }
 }

@@ -9,7 +9,7 @@ mod sync;
 mod terminal;
 
 pub use cloud::{
-    CloudAccounts, CloudError, CloudProfile, CloudSession, GitHubAccess, SecretStore, SessionStore, SyncCredentials,
+    About, CloudAccounts, CloudAlert, CloudError, CloudProfile, CloudSession, GitHubAccess, PhoneAlerts, SecretStore, SessionStore, SyncCredentials,
 };
 pub use crypto::{CryptoError, KeyStore, MasterKey, VaultCrypto};
 pub use events::EventPublisher;
@@ -21,4 +21,7 @@ pub use remote::{
     RemoteFs, RemoteHit, RootChange, ScriptOutput, SshGateway, StopNotifier, Tunnel,
 };
 pub use sync::{SyncGateway, SyncOutcome, SyncState, VaultData};
-pub use terminal::{DeviceGateway, OutputSink, PtyGateway, Replay, ShellOptions, StartingShell, TermSize, Terminal};
+pub use terminal::{
+    DeviceGateway, Keep, KeepBook, OutputSink, PtyGateway, Replay, ServerShell, ShellOptions,
+    StartingShell, TermSize, Terminal,
+};

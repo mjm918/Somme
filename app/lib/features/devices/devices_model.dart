@@ -131,5 +131,6 @@ String systemName(String os) => switch (os) {
   'macos' => 'Mac',
   'windows' => 'Windows',
   'linux' => 'Linux',
+  'ios' || 'android' => 'Phone',
   _ => 'Computer',
 };

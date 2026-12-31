@@ -27,6 +27,7 @@ import '../../widgets/surfaces.dart';
 import '../../widgets/filled_icons.dart';
 import '../voice/voice.dart';
 import 'ask_ai.dart';
+import 'follow_physics.dart';
 import 'term_controller.dart';
 import 'term_tab.dart';
 import 'term_paint.dart';
@@ -51,28 +52,6 @@ class Pane {
   Color get line => fg.withValues(alpha: .085);
   Color get fill => fg.withValues(alpha: .04);
   Color get fill2 => fg.withValues(alpha: .08);
-}
-
-/// Stays at the newest output while the view is at the end, like a
-/// terminal does, with no jump: the place is fixed in the same frame the
-/// new rows are laid out.
-class FollowPhysics extends ScrollPhysics {
-  const FollowPhysics({super.parent});
-
-  @override
-  FollowPhysics applyTo(ScrollPhysics? ancestor) => FollowPhysics(parent: buildParent(ancestor));
-
-  @override
-  double adjustPositionForNewDimensions({
-    required ScrollMetrics oldPosition,
-    required ScrollMetrics newPosition,
-    required bool isScrolling,
-    required double velocity,
-  }) {
-    final atEnd = !oldPosition.hasContentDimensions || oldPosition.pixels >= oldPosition.maxScrollExtent - 2;
-    if (atEnd && !isScrolling) return newPosition.maxScrollExtent;
-    return super.adjustPositionForNewDimensions(oldPosition: oldPosition, newPosition: newPosition, isScrolling: isScrolling, velocity: velocity);
-  }
 }
 
 class TerminalView extends StatefulWidget {

@@ -1,19 +1,25 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand::Rng;
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
-use crate::domain::{Account, CloudError, GitHubConfig, GitHubRenewal, GitHubSignIn, GitHubToken, SessionView, SyncCredentials};
+use crate::domain::{Account, Alert, CloudError, GitHubConfig, GitHubRenewal, GitHubSignIn, GitHubToken, Phone, SessionView, SyncCredentials, Told, check_phone_token};
 use crate::github::{GitHub, GitHubAccess};
 use crate::platform::Provisioner;
+use crate::push::{Pusher, Sent};
 use crate::store::AccountStore;
 
 const SESSION_TTL_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const TOKEN_SAFETY_MS: i64 = 60 * 60 * 1000;
+/// A computer gone wild must not make a phone ring all day.
+const MOST_ALERTS: u32 = 60;
+const HOUR_MS: i64 = 60 * 60 * 1000;
 
 fn now() -> i64 {
     SystemTime::now()
@@ -37,6 +43,10 @@ pub struct AccountService {
     provisioner: Arc<dyn Provisioner>,
     github: Arc<dyn GitHub>,
     token_ttl_days: u32,
+    /// None when this server has no key for alerts.
+    pusher: Option<Arc<dyn Pusher>>,
+    /// When each account's hour of alerts began, and how many went in it.
+    alerts: Mutex<HashMap<Uuid, (i64, u32)>>,
 }
 
 fn check(request: &GitHubSignIn) -> Result<(), CloudError> {
@@ -59,12 +69,15 @@ impl AccountService {
         provisioner: Arc<dyn Provisioner>,
         github: Arc<dyn GitHub>,
         token_ttl_days: u32,
+        pusher: Option<Arc<dyn Pusher>>,
     ) -> Self {
         Self {
             store,
             provisioner,
             github,
             token_ttl_days,
+            pusher,
+            alerts: Mutex::default(),
         }
     }
 
@@ -150,6 +163,58 @@ impl AccountService {
         })
     }
 
+    /// Keeps where the phone that is signed in with `session` gets alerts,
+    /// and which it wants.
+    pub async fn keep_phone(&self, session: &str, phone: &Phone) -> Result<(), CloudError> {
+        self.authenticate(session).await?;
+        phone.check()?;
+        if self.pusher.is_none() {
+            return Err(CloudError::NoAlerts);
+        }
+        self.store.keep_phone(&hash_token(session), phone, now()).await
+    }
+
+    pub async fn forget_phone(&self, session: &str, token: &str) -> Result<(), CloudError> {
+        self.authenticate(session).await?;
+        check_phone_token(token)?;
+        self.store.forget_phone(token).await
+    }
+
+    /// Tells the account's phones that something happened on a computer.
+    pub async fn alert(&self, session: &str, alert: Alert) -> Result<Told, CloudError> {
+        let account = self.authenticate(session).await?;
+        let alert = alert.check()?;
+        let pusher = self.pusher.as_ref().ok_or(CloudError::NoAlerts)?;
+        let now = now();
+        let mut phones = self.store.phones(account.id, now).await?;
+        phones.retain(|phone| phone.wants(&alert));
+        if phones.is_empty() {
+            return Ok(Told { phones: 0 });
+        }
+        self.count(account.id, now)?;
+        let mut told = Told { phones: 0 };
+        for phone in &phones {
+            match pusher.push(phone, &alert, now / 1000).await {
+                Ok(Sent::Yes) => told.phones += 1,
+                Ok(Sent::Gone) => self.store.forget_phone(&phone.token).await?,
+                // The other phones are still told.
+                Err(err) => tracing::error!(error = %err, "alert failed"),
+            }
+        }
+        Ok(told)
+    }
+
+    fn count(&self, account: Uuid, now: i64) -> Result<(), CloudError> {
+        let mut alerts = self.alerts.lock().unwrap_or_else(PoisonError::into_inner);
+        alerts.retain(|_, (since, _)| now - *since < HOUR_MS);
+        let (_, sent) = alerts.entry(account).or_insert((now, 0));
+        if *sent >= MOST_ALERTS {
+            return Err(CloudError::TooMany);
+        }
+        *sent += 1;
+        Ok(())
+    }
+
     async fn authenticate(&self, token: &str) -> Result<Account, CloudError> {
         let hashed = hash_token(token);
         let (account_id, expires_at) = self
@@ -189,7 +254,7 @@ pub mod tests {
     use async_trait::async_trait;
 
     use super::*;
-    use crate::domain::GitHubUser;
+    use crate::domain::{About, GitHubUser};
 
     #[derive(Default)]
     pub struct FakeProvisioner {
@@ -254,6 +319,26 @@ pub mod tests {
         }
     }
 
+    /// Keeps what it is to push. `aa…` has deleted the app.
+    #[derive(Default)]
+    pub struct FakePusher {
+        pub sent: Mutex<Vec<(String, Alert)>>,
+    }
+
+    #[async_trait]
+    impl Pusher for FakePusher {
+        async fn push(&self, phone: &Phone, alert: &Alert, _: i64) -> Result<Sent, CloudError> {
+            if phone.token.starts_with("aa") {
+                return Ok(Sent::Gone);
+            }
+            if phone.token.starts_with("bb") {
+                return Err(CloudError::Push("out of order".into()));
+            }
+            self.sent.lock().unwrap().push((phone.token.clone(), alert.clone()));
+            Ok(Sent::Yes)
+        }
+    }
+
     pub fn sign_in(code: &str) -> GitHubSignIn {
         GitHubSignIn {
             code: code.into(),
@@ -272,7 +357,110 @@ pub mod tests {
         let store = AccountStore::open(dir.path()).await.unwrap();
         let fake = Arc::new(FakeProvisioner::default());
         let github = Arc::new(FakeGitHub::default());
-        (dir, AccountService::new(store, fake.clone(), github.clone(), 7), fake, github)
+        (dir, AccountService::new(store, fake.clone(), github.clone(), 7, None), fake, github)
+    }
+
+    pub async fn service_with_alerts() -> (tempfile::TempDir, AccountService, Arc<FakePusher>) {
+        let (dir, mut svc, _) = service().await;
+        let pusher = Arc::new(FakePusher::default());
+        svc.pusher = Some(pusher.clone());
+        (dir, svc, pusher)
+    }
+
+    fn phone(token: &str) -> Phone {
+        Phone { token: token.into(), trial: false, asks: true, fails: true, ends_after: Some(60) }
+    }
+
+    fn happened(about: About, seconds: u32) -> Alert {
+        Alert { about, name: "MacBook Pro".into(), on: "device-1".into(), seconds }
+    }
+
+    #[tokio::test]
+    async fn alerts_reach_the_phones_of_the_same_account_that_want_them() {
+        let (_dir, svc, pusher) = service_with_alerts().await;
+        let session = async |user: &str| svc.sign_in_with_github(&sign_in(user)).await.unwrap().token;
+        let (mac, mine, second, other) = (session("user-1").await, session("user-1").await, session("user-1").await, session("user-2").await);
+        assert_eq!(svc.alert(&mac, happened(About::Ask, 0)).await.unwrap().phones, 0);
+        svc.keep_phone(&mine, &phone("01")).await.unwrap();
+        svc.keep_phone(&second, &Phone { asks: false, ends_after: Some(300), ..phone("02") }).await.unwrap();
+        svc.keep_phone(&other, &phone("03")).await.unwrap();
+        let to = |about, seconds| {
+            let (svc, mac, pusher) = (&svc, &mac, &pusher);
+            async move {
+                pusher.sent.lock().unwrap().clear();
+                let told = svc.alert(mac, happened(about, seconds)).await.unwrap().phones;
+                let mut sent: Vec<String> = pusher.sent.lock().unwrap().iter().map(|(token, _)| token.clone()).collect();
+                assert_eq!(told, sent.len());
+                sent.sort();
+                sent
+            }
+        };
+        assert_eq!(to(About::Ask, 0).await, ["01"]);
+        assert_eq!(to(About::Failed, 0).await, ["01", "02"]);
+        assert_eq!(to(About::Ended, 90).await, ["01"]);
+        assert_eq!(to(About::Ended, 300).await, ["01", "02"]);
+        assert!(to(About::Ended, 59).await.is_empty());
+
+        // Another choice on the same phone takes the place of the first, and
+        // so does another name for it from Apple.
+        svc.keep_phone(&mine, &Phone { fails: false, ..phone("04") }).await.unwrap();
+        assert_eq!(to(About::Failed, 0).await, ["02"]);
+        assert_eq!(to(About::Ask, 0).await, ["04"]);
+        // The phone signs in to another account: the first one lets it go.
+        svc.keep_phone(&other, &phone("04")).await.unwrap();
+        assert!(to(About::Ask, 0).await.is_empty());
+        // Signed out, or told not to.
+        svc.logout(&second).await.unwrap();
+        assert!(to(About::Failed, 0).await.is_empty());
+        svc.keep_phone(&mine, &phone("05")).await.unwrap();
+        assert_eq!(to(About::Ask, 0).await, ["05"]);
+        svc.forget_phone(&mine, "05").await.unwrap();
+        assert!(to(About::Ask, 0).await.is_empty());
+        assert!(matches!(svc.alert("bogus", happened(About::Ask, 0)).await, Err(CloudError::Unauthorized)));
+        assert!(matches!(svc.keep_phone("bogus", &phone("06")).await, Err(CloudError::Unauthorized)));
+    }
+
+    #[tokio::test]
+    async fn a_phone_that_is_gone_is_forgotten_and_trouble_is_not_the_end() {
+        let (_dir, svc, pusher) = service_with_alerts().await;
+        let session = async || svc.sign_in_with_github(&sign_in("user-1")).await.unwrap().token;
+        let mac = session().await;
+        for token in ["aa01", "bb01", "01"] {
+            svc.keep_phone(&session().await, &phone(token)).await.unwrap();
+        }
+        assert_eq!(svc.alert(&mac, happened(About::Ask, 0)).await.unwrap().phones, 1);
+        let left = svc.store.phones(svc.authenticate(&mac).await.unwrap().id, now()).await.unwrap();
+        let mut left: Vec<_> = left.into_iter().map(|phone| phone.token).collect();
+        left.sort();
+        assert_eq!(left, ["01", "bb01"]);
+        // A phone does not ring all day.
+        for _ in 1..MOST_ALERTS {
+            svc.alert(&mac, happened(About::Ask, 0)).await.unwrap();
+        }
+        assert!(matches!(svc.alert(&mac, happened(About::Ask, 0)).await, Err(CloudError::TooMany)));
+        assert_eq!(pusher.sent.lock().unwrap().len(), MOST_ALERTS as usize);
+    }
+
+    #[tokio::test]
+    async fn odd_phones_and_alerts_are_refused() {
+        let (_dir, svc, pusher) = service_with_alerts().await;
+        let session = svc.sign_in_with_github(&sign_in("user-1")).await.unwrap().token;
+        for token in ["", "../../v1", "01?x", &"0".repeat(201)] {
+            assert!(matches!(svc.keep_phone(&session, &phone(token)).await, Err(CloudError::Invalid(_))), "{token}");
+        }
+        svc.keep_phone(&session, &phone("01")).await.unwrap();
+        for (name, on) in [("", "device"), ("\n", "device"), ("Mac", ""), ("Mac", "a b")] {
+            let odd = Alert { name: name.into(), on: on.into(), ..happened(About::Ask, 0) };
+            assert!(matches!(svc.alert(&session, odd).await, Err(CloudError::Invalid(_))));
+        }
+        let long = Alert { name: format!("Mac\n{}", "x".repeat(100)), ..happened(About::Ask, 0) };
+        svc.alert(&session, long).await.unwrap();
+        assert_eq!(pusher.sent.lock().unwrap()[0].1.name, format!("Mac{}", "x".repeat(37)));
+
+        let (_dir, without, _) = service().await;
+        let session = without.sign_in_with_github(&sign_in("user-1")).await.unwrap().token;
+        assert!(matches!(without.keep_phone(&session, &phone("01")).await, Err(CloudError::NoAlerts)));
+        assert!(matches!(without.alert(&session, happened(About::Ask, 0)).await, Err(CloudError::NoAlerts)));
     }
 
     #[tokio::test]

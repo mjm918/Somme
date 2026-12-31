@@ -13,6 +13,8 @@ pub const DATA_TABLES: &[&str] = &[
     "automations",
     "notes",
     "secrets",
+    "boards",
+    "board_parts",
 ];
 
 const VAULT_TABLES: &[&str] = &[
@@ -25,6 +27,8 @@ const VAULT_TABLES: &[&str] = &[
     "known_hosts",
     "automations",
     "secrets",
+    "boards",
+    "board_parts",
 ];
 
 const SCHEMA: &str = r"
@@ -93,6 +97,19 @@ CREATE TABLE IF NOT EXISTS notes (
     folder TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS boards (
+    id TEXT PRIMARY KEY NOT NULL,
+    document TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS board_parts (
+    id TEXT PRIMARY KEY NOT NULL,
+    board_id TEXT NOT NULL,
+    picture INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    document TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS hosts (
     id TEXT PRIMARY KEY NOT NULL,

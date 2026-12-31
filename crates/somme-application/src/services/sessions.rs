@@ -7,8 +7,8 @@ use somme_domain::{Id, new_id};
 
 use crate::error::{AppError, AppResult};
 use crate::ports::{
-    ConnectContext, DeviceGateway, GatewayError, OutputSink, PtyGateway, RemoteFs, Replay, ShellOptions, SshGateway, TermSize,
-    Terminal,
+    ConnectContext, DeviceGateway, GatewayError, Keep, KeepBook, OutputSink, PtyGateway, RemoteFs, Replay, ServerShell, ShellOptions,
+    SshGateway, TermSize, Terminal,
 };
 use crate::services::{ConnectionPlanner, SnippetService};
 
@@ -30,9 +30,25 @@ impl OutputSink for TrackedSink {
         self.inner.closed(reason);
     }
 
+    fn lost(&self, reason: String) {
+        self.sessions.remove(&self.id);
+        self.inner.lost(reason);
+    }
+
     fn replay(&self, piece: Replay) {
         self.inner.replay(piece);
     }
+}
+
+/// How to open a shell on a server.
+#[derive(Debug, Clone, Copy)]
+pub struct OnServer<'a> {
+    pub size: TermSize,
+    /// The secret for Somme's shell hooks.
+    pub marks: Option<&'a str>,
+    pub root: bool,
+    /// One the server holds, and how much of it Somme has: see [`Keep::Resume`].
+    pub resume: Option<(&'a str, Option<u64>)>,
 }
 
 pub struct SessionService {
@@ -43,6 +59,7 @@ pub struct SessionService {
     ctx: ConnectContext,
     sessions: Sessions,
     devices: OnceLock<Arc<dyn DeviceGateway>>,
+    keeps: OnceLock<Arc<dyn KeepBook>>,
     /// Somme ends, and its kept shells go on: closing one only lets go of it.
     leaving: AtomicBool,
 }
@@ -63,6 +80,7 @@ impl SessionService {
             ctx,
             sessions: Arc::new(DashMap::new()),
             devices: OnceLock::new(),
+            keeps: OnceLock::new(),
             leaving: AtomicBool::new(false),
         }
     }
@@ -70,6 +88,11 @@ impl SessionService {
     /// Where shells on the user's other computers come from. Set once.
     pub fn set_devices(&self, devices: Arc<dyn DeviceGateway>) {
         let _ = self.devices.set(devices);
+    }
+
+    /// Lets servers hold on to shells, when the user says yes to it. Set once.
+    pub fn set_keeps(&self, keeps: Arc<dyn KeepBook>) {
+        let _ = self.keeps.set(keeps);
     }
 
     /// Opens a shell on another computer of the same account.
@@ -102,24 +125,60 @@ impl SessionService {
             .ok_or_else(|| GatewayError::Connection("terminals on other computers are not available here".into()))
     }
 
-    /// Opens a shell on a host. `marks` is the secret for Somme's shell hooks.
-    pub async fn open_ssh<F>(&self, host_id: Id, size: TermSize, marks: Option<&str>, root: bool, make_sink: F) -> AppResult<Id>
+    /// Opens a shell on a host, or goes on with one it holds.
+    pub async fn open_ssh<F>(&self, host_id: Id, how: OnServer<'_>, make_sink: F) -> AppResult<Id>
     where
         F: FnOnce(Id) -> Arc<dyn OutputSink>,
     {
         let (host, plan) = self.planner.plan(host_id).await?;
         let id = new_id();
         let sink = self.track(id, make_sink(id));
-        let terminal = self.ssh.shell(plan, self.ctx.clone(), size, marks, root, sink).await?;
+        let OnServer { size, marks, root, resume } = how;
+        let keep = match (resume, self.keeps.get()) {
+            (Some((kept, from)), _) => Keep::Resume { kept, from },
+            // Root's shell must not run on with no one there to see it.
+            (None, Some(keeps)) if !root => Keep::Yes(&**keeps),
+            _ => Keep::No,
+        };
+        let terminal = self.ssh.shell(plan, self.ctx.clone(), ServerShell { size, marks, root, keep }, sink).await?;
         self.sessions.insert(id, Arc::clone(&terminal));
         // Not into a root shell: sudo may still be asking for the password,
         // and the snippet was written to run as the user.
         if !root
+            && resume.is_none()
             && let Some(snippet_id) = host.startup_snippet_id
             && let Some(snippet) = self.snippets.get(snippet_id).await? {
                 terminal.write(format!("{}\n", snippet.script).as_bytes()).await?;
             }
         Ok(id)
+    }
+
+    /// Ends a shell a server holds, with none showing it here.
+    pub async fn end_on_server(&self, host_id: Id, kept: &str) -> AppResult<()> {
+        let (_, plan) = self.planner.plan(host_id).await?;
+        Ok(self.ssh.end_kept(plan, self.ctx.clone(), kept).await?)
+    }
+
+    /// Whether a saved host may hold on to shells. None: not asked yet.
+    pub async fn may_keep(&self, host_id: Id) -> AppResult<Option<bool>> {
+        let (_, plan) = self.planner.plan(host_id).await?;
+        Ok(self.keeps.get().zip(plan.target()).and_then(|(keeps, target)| keeps.said(&target.address())))
+    }
+
+    /// Lets a saved host hold on to shells from now on, or not.
+    pub async fn let_keep(&self, host_id: Id, may: bool) -> AppResult<()> {
+        let (_, plan) = self.planner.plan(host_id).await?;
+        if let Some((keeps, target)) = self.keeps.get().zip(plan.target()) {
+            keeps.say(&target.address(), may);
+        }
+        Ok(())
+    }
+
+    /// Finds out whether a session's connection still works.
+    pub async fn check(&self, id: Id) {
+        if let Ok(terminal) = self.get(id) {
+            terminal.check().await;
+        }
     }
 
     pub fn open_local<F>(&self, size: TermSize, options: ShellOptions<'_>, make_sink: F) -> AppResult<Id>

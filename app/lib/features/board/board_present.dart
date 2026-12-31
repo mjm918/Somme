@@ -12,9 +12,12 @@ import 'board_paint.dart';
 /// arrow keys and a click move on; Esc ends it. With no frames, the whole
 /// board is the one slide.
 class Present extends StatefulWidget {
-  const Present({super.key, required this.board, this.start = 0});
+  const Present({super.key, required this.board, this.start = 0, this.close});
   final Board board;
   final int start;
+
+  /// What ends it where there is no Esc key. Swipes move on there too.
+  final Widget? close;
 
   @override
   State<Present> createState() => _PresentState();
@@ -84,8 +87,15 @@ class _PresentState extends State<Present> {
       child: Material(
         type: MaterialType.transparency,
         child: GestureDetector(
-          onTap: () => _go(1),
+          // Under a finger the left of the screen goes back.
+          onTapUp: (e) => _go(widget.close != null && e.globalPosition.dx < MediaQuery.sizeOf(context).width * .3 ? -1 : 1),
           onSecondaryTap: () => _go(-1),
+          onHorizontalDragEnd: widget.close == null
+              ? null
+              : (e) {
+                  final speed = e.primaryVelocity ?? 0;
+                  if (speed.abs() > 80) _go(speed < 0 ? 1 : -1);
+                },
           child: ColoredBox(
             color: t.dark ? Colors.black : const Color(0xFF1C1C1E),
             child: Stack(
@@ -109,11 +119,21 @@ class _PresentState extends State<Present> {
                           child: _Slide(key: ValueKey(_at), board: widget.board, area: slides[_at], look: look),
                         ),
                 ),
-                Positioned(
-                  right: 20,
-                  bottom: 16,
-                  child: Text('${slides.isEmpty ? 0 : _at + 1} / ${slides.length}   Esc to end', style: t.small.copyWith(color: Colors.white38)),
-                ),
+                if (widget.close case final close?) ...[
+                  Positioned(top: MediaQuery.paddingOf(context).top + 2, left: 12, child: close),
+                  if (slides.length > 1)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: MediaQuery.paddingOf(context).bottom + 12,
+                      child: Text('${_at + 1} of ${slides.length}', textAlign: TextAlign.center, style: t.small.copyWith(fontSize: 14, color: Colors.white70)),
+                    ),
+                ] else
+                  Positioned(
+                    right: 20,
+                    bottom: 16,
+                    child: Text('${slides.isEmpty ? 0 : _at + 1} / ${slides.length}   Esc to end', style: t.small.copyWith(color: Colors.white38)),
+                  ),
               ],
             ),
           ),
@@ -134,7 +154,7 @@ class _Slide extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, box) {
-        const pad = 32.0;
+        final pad = box.maxWidth < 600 ? 12.0 : 32.0;
         final scale = math.min((box.maxWidth - pad * 2) / area.width, (box.maxHeight - pad * 2) / area.height);
         final w = area.width * scale, h = area.height * scale;
         final things = [

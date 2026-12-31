@@ -6,6 +6,7 @@ use somme_cloud::config::Config;
 use somme_cloud::github::GitHubApp;
 use somme_cloud::http::router;
 use somme_cloud::platform::TursoPlatform;
+use somme_cloud::push::{Apple, Pusher};
 use somme_cloud::service::AccountService;
 use somme_cloud::store::AccountStore;
 use tracing_subscriber::EnvFilter;
@@ -20,11 +21,16 @@ async fn main() -> anyhow::Result<()> {
     let store = AccountStore::open(&config.data_dir).await?;
     let platform = TursoPlatform::new(&config)?;
     let github = GitHubApp::new(config.github_client_id.clone(), config.github_client_secret.clone())?;
+    let pusher = config.apple_key.clone().map(Apple::new).transpose()?.map(|apple| Arc::new(apple) as Arc<dyn Pusher>);
+    if pusher.is_none() {
+        tracing::warn!("no APPLE_PUSH_KEY, so phones get no alerts");
+    }
     let service = Arc::new(AccountService::new(
         store,
         Arc::new(platform),
         Arc::new(github),
         config.token_ttl_days,
+        pusher,
     ));
     let listener = tokio::net::TcpListener::bind(config.addr)
         .await

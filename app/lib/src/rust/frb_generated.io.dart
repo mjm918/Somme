@@ -5,11 +5,13 @@
 
 import 'api/agents.dart';
 import 'api/ai.dart';
+import 'api/alerts.dart';
 import 'api/app.dart';
 import 'api/auto_chat.dart';
 import 'api/automations.dart';
 import 'api/big.dart';
 import 'api/board.dart';
+import 'api/boards.dart';
 import 'api/credits.dart';
 import 'api/data.dart';
 import 'api/devices.dart';
@@ -19,6 +21,7 @@ import 'api/git.dart';
 import 'api/github.dart';
 import 'api/looks.dart';
 import 'api/lsp.dart';
+import 'api/news.dart';
 import 'api/notes.dart';
 import 'api/open_with.dart';
 import 'api/search.dart';
@@ -27,10 +30,13 @@ import 'api/settings.dart';
 import 'api/terminal.dart';
 import 'api/update.dart';
 import 'api/voice.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
+
 import 'frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
@@ -68,6 +74,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RustStreamSink<LspEvent> dco_decode_StreamSink_lsp_event_Sse(dynamic raw);
+
+  @protected
+  RustStreamSink<NewsEvent> dco_decode_StreamSink_news_event_Sse(dynamic raw);
 
   @protected
   RustStreamSink<SearchEvent> dco_decode_StreamSink_search_event_Sse(dynamic raw);
@@ -211,6 +220,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BoardAiEvent dco_decode_board_ai_event(dynamic raw);
 
   @protected
+  BoardContentDto dco_decode_board_content_dto(dynamic raw);
+
+  @protected
+  BoardThingDto dco_decode_board_thing_dto(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
@@ -233,6 +248,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Blame dco_decode_box_autoadd_blame(dynamic raw);
+
+  @protected
+  BoardContentDto dco_decode_box_autoadd_board_content_dto(dynamic raw);
 
   @protected
   bool dco_decode_box_autoadd_bool(dynamic raw);
@@ -559,6 +577,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   JqOutcome dco_decode_jq_outcome(dynamic raw);
 
   @protected
+  KeptBoardDto dco_decode_kept_board_dto(dynamic raw);
+
+  @protected
   KeyDto dco_decode_key_dto(dynamic raw);
 
   @protected
@@ -632,6 +653,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BlockInfo> dco_decode_list_block_info(dynamic raw);
+
+  @protected
+  List<BoardThingDto> dco_decode_list_board_thing_dto(dynamic raw);
 
   @protected
   List<ChatKeptDto> dco_decode_list_chat_kept_dto(dynamic raw);
@@ -713,6 +737,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<IdentityDto> dco_decode_list_identity_dto(dynamic raw);
+
+  @protected
+  List<KeptBoardDto> dco_decode_list_kept_board_dto(dynamic raw);
 
   @protected
   List<KeyDto> dco_decode_list_key_dto(dynamic raw);
@@ -898,6 +925,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MouseKind dco_decode_mouse_kind(dynamic raw);
 
   @protected
+  NewsEvent dco_decode_news_event(dynamic raw);
+
+  @protected
   NoteDto dco_decode_note_dto(dynamic raw);
 
   @protected
@@ -935,6 +965,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Blame? dco_decode_opt_box_autoadd_blame(dynamic raw);
+
+  @protected
+  BoardContentDto? dco_decode_opt_box_autoadd_board_content_dto(dynamic raw);
 
   @protected
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
@@ -1231,6 +1264,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustStreamSink<LspEvent> sse_decode_StreamSink_lsp_event_Sse(SseDeserializer deserializer);
 
   @protected
+  RustStreamSink<NewsEvent> sse_decode_StreamSink_news_event_Sse(SseDeserializer deserializer);
+
+  @protected
   RustStreamSink<SearchEvent> sse_decode_StreamSink_search_event_Sse(SseDeserializer deserializer);
 
   @protected
@@ -1372,6 +1408,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BoardAiEvent sse_decode_board_ai_event(SseDeserializer deserializer);
 
   @protected
+  BoardContentDto sse_decode_board_content_dto(SseDeserializer deserializer);
+
+  @protected
+  BoardThingDto sse_decode_board_thing_dto(SseDeserializer deserializer);
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
@@ -1394,6 +1436,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Blame sse_decode_box_autoadd_blame(SseDeserializer deserializer);
+
+  @protected
+  BoardContentDto sse_decode_box_autoadd_board_content_dto(SseDeserializer deserializer);
 
   @protected
   bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
@@ -1720,6 +1765,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   JqOutcome sse_decode_jq_outcome(SseDeserializer deserializer);
 
   @protected
+  KeptBoardDto sse_decode_kept_board_dto(SseDeserializer deserializer);
+
+  @protected
   KeyDto sse_decode_key_dto(SseDeserializer deserializer);
 
   @protected
@@ -1793,6 +1841,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BlockInfo> sse_decode_list_block_info(SseDeserializer deserializer);
+
+  @protected
+  List<BoardThingDto> sse_decode_list_board_thing_dto(SseDeserializer deserializer);
 
   @protected
   List<ChatKeptDto> sse_decode_list_chat_kept_dto(SseDeserializer deserializer);
@@ -1874,6 +1925,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<IdentityDto> sse_decode_list_identity_dto(SseDeserializer deserializer);
+
+  @protected
+  List<KeptBoardDto> sse_decode_list_kept_board_dto(SseDeserializer deserializer);
 
   @protected
   List<KeyDto> sse_decode_list_key_dto(SseDeserializer deserializer);
@@ -2059,6 +2113,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MouseKind sse_decode_mouse_kind(SseDeserializer deserializer);
 
   @protected
+  NewsEvent sse_decode_news_event(SseDeserializer deserializer);
+
+  @protected
   NoteDto sse_decode_note_dto(SseDeserializer deserializer);
 
   @protected
@@ -2096,6 +2153,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Blame? sse_decode_opt_box_autoadd_blame(SseDeserializer deserializer);
+
+  @protected
+  BoardContentDto? sse_decode_opt_box_autoadd_board_content_dto(SseDeserializer deserializer);
 
   @protected
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
@@ -2392,6 +2452,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_StreamSink_lsp_event_Sse(RustStreamSink<LspEvent> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_StreamSink_news_event_Sse(RustStreamSink<NewsEvent> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_StreamSink_search_event_Sse(RustStreamSink<SearchEvent> self, SseSerializer serializer);
 
   @protected
@@ -2533,6 +2596,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_board_ai_event(BoardAiEvent self, SseSerializer serializer);
 
   @protected
+  void sse_encode_board_content_dto(BoardContentDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_board_thing_dto(BoardThingDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
@@ -2555,6 +2624,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_blame(Blame self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_board_content_dto(BoardContentDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
@@ -2881,6 +2953,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_jq_outcome(JqOutcome self, SseSerializer serializer);
 
   @protected
+  void sse_encode_kept_board_dto(KeptBoardDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_key_dto(KeyDto self, SseSerializer serializer);
 
   @protected
@@ -2954,6 +3029,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_block_info(List<BlockInfo> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_board_thing_dto(List<BoardThingDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_chat_kept_dto(List<ChatKeptDto> self, SseSerializer serializer);
@@ -3035,6 +3113,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_identity_dto(List<IdentityDto> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_kept_board_dto(List<KeptBoardDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_key_dto(List<KeyDto> self, SseSerializer serializer);
@@ -3220,6 +3301,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_mouse_kind(MouseKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_news_event(NewsEvent self, SseSerializer serializer);
+
+  @protected
   void sse_encode_note_dto(NoteDto self, SseSerializer serializer);
 
   @protected
@@ -3257,6 +3341,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_blame(Blame? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_board_content_dto(BoardContentDto? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);

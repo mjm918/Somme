@@ -54,7 +54,7 @@ class _PromptSheetState extends State<_PromptSheet> {
     super.initState();
     final count = switch (_kind) {
       api.PromptKindDto_KeyboardInteractive(:final prompts) => prompts.length,
-      api.PromptKindDto_HostKey() || api.PromptKindDto_Device() => 0,
+      api.PromptKindDto_HostKey() || api.PromptKindDto_Device() || api.PromptKindDto_Keep() => 0,
       _ => 1,
     };
     _fields = List.generate(count, (_) => TextEditingController());
@@ -78,7 +78,7 @@ class _PromptSheetState extends State<_PromptSheet> {
   }
 
   void _ok() {
-    final reply = _kind is api.PromptKindDto_HostKey || _kind is api.PromptKindDto_Device
+    final reply = _kind is api.PromptKindDto_HostKey || _kind is api.PromptKindDto_Device || _kind is api.PromptKindDto_Keep
         ? const api.PromptReply.accept()
         : api.PromptReply.answers(answers: [for (final f in _fields) f.text]);
     core.prompts.answer(widget.request, reply);
@@ -123,9 +123,16 @@ class _PromptSheetState extends State<_PromptSheet> {
       api.PromptKindDto_Device(:final name, :final tabs) => (
         LucideIcons300.monitorSmartphone,
         tabs
-            ? '$name wants to see the terminals open on this computer and type in one. It can run any command here, as you.'
+            ? '$name wants to see the terminals open on this computer and type in one. It can run any command here, as you. '
+                  'With Always, a phone also shows what your agents ask, and can answer them.'
             : '$name wants to open a terminal on this computer. It can run any command here, as you.',
         'Allow once',
+      ),
+      // Only a phone asks this: it sleeps, and a computer rarely does.
+      api.PromptKindDto_Keep() => (
+        LucideIcons300.server,
+        'They go on there while Somme is away. For that, Somme puts a small program into your own folder on this server.',
+        'Keep them running',
       ),
     };
     // Letting another computer in is weighed like a changed server key.
@@ -155,7 +162,7 @@ class _PromptSheetState extends State<_PromptSheet> {
     } else if (kind is api.PromptKindDto_HostKey) {
       fields.add(const SizedBox(height: 12));
       fields.add(_KeyFacts(kind: kind));
-    } else if (kind is api.PromptKindDto_Device) {
+    } else if (kind is api.PromptKindDto_Device || kind is api.PromptKindDto_Keep) {
       // A yes or a no: nothing to type.
     } else {
       fields.add(

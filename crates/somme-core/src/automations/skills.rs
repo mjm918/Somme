@@ -331,7 +331,7 @@ pub(super) fn to_trash(dir: &Path) -> Result<(), String> {
     if crate::services::is_test_data_dir() {
         return std::fs::remove_dir_all(dir).map_err(|err| err.to_string());
     }
-    trash::delete(dir).map_err(|err| err.to_string())
+    crate::bin::throw_away(dir)
 }
 
 fn cut(text: &str) -> String {

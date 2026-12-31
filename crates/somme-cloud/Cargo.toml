@@ -10,10 +10,13 @@ description = "Somme Cloud: accounts and managed Turso sync databases"
 anyhow.workspace = true
 async-trait.workspace = true
 axum.workspace = true
+# What TLS here signs with already. It signs what goes to Apple too.
+aws-lc-rs = "1"
 base64.workspace = true
 rand.workspace = true
 dotenvy.workspace = true
-reqwest.workspace = true
+# Apple takes alerts over HTTP/2 only.
+reqwest = { workspace = true, features = ["http2"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

@@ -5,7 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use somme_application::ports::{
     ConnectContext, ConnectPlan, Endpoint, ForwardSpec, GatewayError, HostKeyVerifier,
-    KeyCredential, OutputSink, PromptAnswer, PromptKind, Prompter, ServerKey, SshGateway, TermSize,
+    KeyCredential, OutputSink, PromptAnswer, PromptKind, Prompter, ServerKey, SshGateway, Keep, ServerShell, TermSize,
 };
 use somme_domain::ForwardKind;
 use somme_infrastructure::ssh::RusshGateway;
@@ -56,6 +56,7 @@ impl Prompter for ScriptedPrompter {
             PromptKind::Passphrase { .. } => "passphrase",
             PromptKind::KeyboardInteractive { .. } => "keyboard",
             PromptKind::HostKey { .. } => "host_key",
+            PromptKind::Keep { .. } => "keep",
             PromptKind::Device { .. } => "device",
         };
         self.asked.lock().unwrap().push(label.into());
@@ -112,7 +113,7 @@ impl OutputSink for CollectSink {
 async fn run_shell(plan: ConnectPlan, ctx: ConnectContext) -> String {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let terminal = RusshGateway
-        .shell(plan, ctx, TermSize { cols: 80, rows: 24 }, None, false, Arc::new(CollectSink { tx }))
+        .shell(plan, ctx, ServerShell { size: TermSize { cols: 80, rows: 24 }, marks: None, root: false, keep: Keep::No }, Arc::new(CollectSink { tx }))
         .await
         .unwrap();
     terminal.write(b"echo hello-$((40+2)); exit\n").await.unwrap();
@@ -276,7 +277,7 @@ async fn shell_with_hooks_marks_prompts_and_shares_files() {
     };
     let (tx, mut rx) = mpsc::unbounded_channel();
     let terminal = RusshGateway
-        .shell(plan, ctx, TermSize { cols: 80, rows: 24 }, Some("t0k3n"), false, Arc::new(CollectSink { tx }))
+        .shell(plan, ctx, ServerShell { size: TermSize { cols: 80, rows: 24 }, marks: Some("t0k3n"), root: false, keep: Keep::No }, Arc::new(CollectSink { tx }))
         .await
         .unwrap();
     assert!(terminal.has_hooks());

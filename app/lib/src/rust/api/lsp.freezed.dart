@@ -181,7 +181,7 @@ return installed(_that.package);case _:
 
 
 class LspEvent_Problems extends LspEvent {
-  const LspEvent_Problems({required this.doc, required final  List<LspProblem> problems}): _problems = problems,super._();
+  const LspEvent_Problems({required this.doc, required  List<LspProblem> problems}): _problems = problems,super._();
   
 
  final  int doc;

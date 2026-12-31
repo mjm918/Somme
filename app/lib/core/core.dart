@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener, GlobalKey, Navi
 
 import '../features/agents/agents_model.dart';
 import '../features/automations/automations_model.dart';
+import '../features/board/board_keep.dart';
 import '../features/board/board_model.dart';
 import '../features/board/board_tab.dart';
 import '../features/devices/devices_model.dart';
@@ -75,6 +76,32 @@ class Core {
 
   /// A test runs the app: nothing is shown outside its window.
   bool testing = false;
+
+  /// The app runs on a phone: no shell here, no agents, no automations, no
+  /// voice typing, and no tabs that come back by themselves.
+  bool phone = false;
+
+  /// A phone is asked to show this page inside the app, as to sign in with
+  /// GitHub, or to close it. Set by the phone's own screens.
+  void Function(String? url)? openPage;
+
+  /// Starts what a phone needs, and nothing more. The vault stays shut until
+  /// a screen opens it.
+  Future<void> startOnPhone({String? testDir}) async {
+    phone = true;
+    testing = testDir != null;
+    info = await api.start(testDir: testDir);
+    api.events().listen(_onEvent);
+    settings.load();
+    secretStore.start();
+    unawaited(stickies.reload());
+    await _peekAccount();
+    sync.value = await data.syncStatus();
+    // The phone stopped Somme halfway through a sign-in: it never brought the
+    // account's data here, so it starts over.
+    if ((account.value?.signedIn ?? false) && !sync.value!.enabled) account.value = await data.signOut();
+    AppLifecycleListener(onResume: () => _inFront(true), onInactive: () => _inFront(false));
+  }
 
   /// True once the app has opened what it starts with.
   bool up = false;
@@ -195,6 +222,7 @@ class Core {
         library.reload();
         stickies.reload();
         secretStore.reload();
+        unawaited(keptBoards.reload());
         // Settings can arrive from another device too.
         unawaited(pullSettings());
         // So can other computers. Writes this one only when it is missing.
@@ -223,6 +251,8 @@ class Core {
         voice.refresh();
       case api.AppEvent_DevicesChanged():
         devices.read();
+      case api.AppEvent_OpenPage(:final url):
+        openPage?.call(url);
     }
   }
 
@@ -273,15 +303,22 @@ class Core {
   /// After the vault opens: read what is saved.
   Future<void> opened() async {
     await library.reload();
-    // Saved automations are sealed too, so they are read only now.
-    unawaited(automations.reload());
-    // Pinned tabs name saved hosts, so those open once the hosts are read.
-    work.openWaitingPins();
+    unawaited(keptBoards.reload());
+    // New boards that waited for the vault are kept from now on.
+    for (final tab in work.tabs.whereType<BoardTab>()) {
+      tab.keep();
+    }
+    if (!phone) {
+      // Saved automations are sealed too, so they are read only now.
+      unawaited(automations.reload());
+      // Pinned tabs name saved hosts, so those open once the hosts are read.
+      work.openWaitingPins();
+    }
     // The account's settings may be readable only now.
     unawaited(pullSettings());
     // The other computers are known only with the vault open.
     await devices.refresh();
-    if (vault.unlocked) work.back.openWaiting();
+    if (vault.unlocked && !phone) work.back.openWaiting();
   }
 }
 
@@ -609,6 +646,13 @@ class VaultModel extends ChangeNotifier {
     }
   }
 
+  /// For a phone that was put away: shuts the vault, and leaves the key the
+  /// system holds, so [wake] opens it with a face or a finger.
+  Future<void> rest() => _do(api.vaultRest());
+
+  /// Asks the system for that key.
+  Future<void> wake() => refresh();
+
   /// Locking only closes the vault. Terminals stay as they are.
   Future<String?> lock() async {
     final failed = await _do(api.vaultLock());
@@ -837,6 +881,38 @@ class Workspace extends ChangeNotifier {
     saveOpenFiles();
   }
 
+  /// Opens a board kept in Somme, or shows the tab it is open in.
+  Future<void> openKept(String id) async {
+    for (final tab in tabs.whereType<BoardTab>()) {
+      if (tab.kept?.id == id) return show(tab);
+    }
+    try {
+      final tab = await BoardTab.openKept(id);
+      if (tab == null) {
+        unawaited(keptBoards.reload());
+        return core.notes.show('This board was deleted.', bad: true);
+      }
+      tabs.add(tab);
+      active = tab;
+      notifyListeners();
+      saveOpenFiles();
+    } on Object catch (e) {
+      core.notes.show(sayError(e), bad: true);
+    }
+  }
+
+  /// Deletes a board kept in Somme, on every device, and closes its tab.
+  Future<void> deleteKept(String id) async {
+    try {
+      await keptBoards.delete(id);
+      for (final tab in [...tabs.whereType<BoardTab>()]) {
+        if (tab.kept?.id == id) close(tab);
+      }
+    } on Object catch (e) {
+      core.notes.show(sayError(e), bad: true);
+    }
+  }
+
   /// Puts a board in a new tab behind the one in front. It is kept in the
   /// app's own folder under [name] until it is saved somewhere.
   Future<void> addBoard(Board board, String name) async {
@@ -848,6 +924,7 @@ class Workspace extends ChangeNotifier {
       throw StateError('it could not be saved');
     }
     tabs.add(tab);
+    tab.keep();
     notifyListeners();
     saveOpenFiles();
   }
@@ -1421,7 +1498,7 @@ class Workspace extends ChangeNotifier {
     TermTab() => tab.editor?.hasChanges ?? false,
     // A file saved nowhere goes with its tab, so its text counts too.
     EditorTab() => tab.group.files.any((file) => file.dirty || (file.scratch && !file.isEmpty)),
-    BoardTab() => tab.dirty || ((tab.path == null || tab.scratch) && tab.board.items.isNotEmpty),
+    BoardTab() => tab.losesOnClose,
     _ => false,
   };
 

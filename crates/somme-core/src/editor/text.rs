@@ -2,8 +2,10 @@
 //! server, and saved back. Files that are not text are refused.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use ropey::Rope;
+use somme_application::ports::Progress;
 
 use crate::editor::big::{self, BigText};
 use crate::terminal::disk::{Disk, DiskError};
@@ -82,11 +84,17 @@ pub fn too_much(text: &str, kind: Kind) -> bool {
 /// Reads a file as text, of any size. Err says why it can't be edited. Slow
 /// for big files and server files: run it in [`Disk::run`].
 pub fn read(disk: &Disk, path: &Path, kind: Kind) -> Result<FileText, DiskError> {
+    read_with(disk, path, kind, Arc::new(|_| true))
+}
+
+/// [`read`], telling `progress` how many bytes came from a server so far. It
+/// stops when that says false.
+pub fn read_with(disk: &Disk, path: &Path, kind: Kind, progress: Progress) -> Result<FileText, DiskError> {
     let size = disk.size(path)?;
     if disk.is_local() && size > BIG_BYTES && kind != Kind::Whole {
         return BigText::read(path, size + GROWTH).map(FileText::Big);
     }
-    text(disk.read(path, size + GROWTH)?).map(|text| FileText::sort(text, kind))
+    text(disk.read_with(path, size + GROWTH, progress)?).map(|text| FileText::sort(text, kind))
 }
 
 /// [`read`] as root, with sudo.

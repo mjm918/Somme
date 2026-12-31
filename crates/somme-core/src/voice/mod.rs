@@ -2,7 +2,9 @@
 //! the speech into text on this computer; nothing is sent anywhere. The model
 //! is downloaded once, when the user asks, and checked against its known hash.
 
+#[cfg_attr(any(target_os = "ios", target_os = "android"), path = "no_listen.rs")]
 mod listen;
+#[cfg_attr(any(target_os = "ios", target_os = "android"), path = "no_whisper.rs")]
 mod whisper;
 
 use std::path::{Path, PathBuf};
@@ -286,7 +288,7 @@ impl Voice {
         if !self.ready(model) {
             return Err("The voice model isn't downloaded yet.".to_owned());
         }
-        let recording = if pretend { listen::pretend() } else { listen::start()? };
+        let recording = if pretend { listen::pretend()? } else { listen::start()? };
         {
             let mut inner = self.inner.lock();
             // Another tab got in while the microphone opened.

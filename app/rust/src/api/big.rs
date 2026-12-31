@@ -63,10 +63,15 @@ pub struct BigState {
     /// Goes up with each change to the text.
     pub changes: u64,
     pub bytes: u64,
+    /// Bytes of the selection, and the lines it starts and ends on.
+    pub selected_bytes: u64,
+    pub from_line: u32,
+    pub to_line: u32,
 }
 
 fn state(text: &BigText) -> BigState {
     let (line, at) = text.cursor_position();
+    let (from, to) = text.selected_lines();
     BigState {
         lines: small(text.lines()),
         cursor_line: small(line),
@@ -78,6 +83,9 @@ fn state(text: &BigText) -> BigState {
         can_redo: text.can_redo(),
         changes: text.changes(),
         bytes: text.len() as u64,
+        selected_bytes: text.selection().len() as u64,
+        from_line: small(from),
+        to_line: small(to),
     }
 }
 
@@ -254,6 +262,13 @@ pub fn big_click(id: u64, line: u32, at: u32, skip: u32, take: u32, count: u8, e
 #[frb(sync)]
 pub fn big_drag(id: u64, line: u32, at: u32, skip: u32, take: u32) -> Option<BigState> {
     change(id, |text| text.drag(line as usize, at as usize, skip as usize, take as usize))
+}
+
+/// Takes hold of the selection's start, or of its end: [`big_drag`] moves
+/// that one, and the other stays.
+#[frb(sync)]
+pub fn big_hold(id: u64, start: bool) -> Option<BigState> {
+    change(id, |text| text.hold(start))
 }
 
 /// Puts the cursor at the start of `line`, counting from 1.

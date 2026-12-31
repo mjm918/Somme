@@ -4,7 +4,7 @@ use tokio::sync::Mutex;
 use turso::{Connection, Value};
 use uuid::Uuid;
 
-use crate::domain::{Account, CloudError, GitHubUser};
+use crate::domain::{Account, CloudError, GitHubUser, Phone};
 
 /// `accounts` held the old email accounts and is no longer read.
 const SCHEMA: &str = r"
@@ -23,6 +23,15 @@ CREATE TABLE IF NOT EXISTS sessions (
     account_id TEXT NOT NULL,
     expires_at INTEGER NOT NULL,
     created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS phones (
+    token TEXT PRIMARY KEY NOT NULL,
+    session_hash TEXT NOT NULL,
+    trial INTEGER NOT NULL,
+    asks INTEGER NOT NULL,
+    fails INTEGER NOT NULL,
+    ends_after INTEGER,
+    changed_at INTEGER NOT NULL
 );
 ";
 
@@ -193,16 +202,72 @@ impl AccountStore {
         Ok(Some((id, int(&row, 1)?)))
     }
 
+    /// Ends a session. The phone that signed in with it gets no more alerts.
     pub async fn delete_session(&self, token_hash: &str) -> Result<(), CloudError> {
-        self.conn
-            .lock()
-            .await
-            .execute(
-                "DELETE FROM sessions WHERE token_hash = ?",
-                vec![Value::Text(token_hash.to_owned())],
+        let conn = self.conn.lock().await;
+        for sql in ["DELETE FROM phones WHERE session_hash = ?", "DELETE FROM sessions WHERE token_hash = ?"] {
+            conn.execute(sql, vec![Value::Text(token_hash.to_owned())]).await.map_err(storage)?;
+        }
+        Ok(())
+    }
+
+    /// Keeps where a phone gets its alerts. A session is one phone's, and a
+    /// phone is one account's: the one that signed in there last.
+    pub async fn keep_phone(&self, session_hash: &str, phone: &Phone, now: i64) -> Result<(), CloudError> {
+        let conn = self.conn.lock().await;
+        conn.execute(
+            "DELETE FROM phones WHERE session_hash = ? OR token = ?",
+            vec![Value::Text(session_hash.to_owned()), Value::Text(phone.token.clone())],
+        )
+        .await
+        .map_err(storage)?;
+        conn.execute(
+            "INSERT INTO phones (token, session_hash, trial, asks, fails, ends_after, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            vec![
+                Value::Text(phone.token.clone()),
+                Value::Text(session_hash.to_owned()),
+                Value::Integer(phone.trial.into()),
+                Value::Integer(phone.asks.into()),
+                Value::Integer(phone.fails.into()),
+                phone.ends_after.map_or(Value::Null, |least| Value::Integer(least.into())),
+                Value::Integer(now),
+            ],
+        )
+        .await
+        .map_err(storage)?;
+        Ok(())
+    }
+
+    /// The phones signed in to an account now, the newest first.
+    pub async fn phones(&self, account_id: Uuid, now: i64) -> Result<Vec<Phone>, CloudError> {
+        let conn = self.conn.lock().await;
+        let mut rows = conn
+            .query(
+                "SELECT p.token, p.trial, p.asks, p.fails, p.ends_after FROM phones p JOIN sessions s ON s.token_hash = p.session_hash
+                 WHERE s.account_id = ? AND s.expires_at > ? ORDER BY p.changed_at DESC LIMIT 10",
+                vec![Value::Text(account_id.to_string()), Value::Integer(now)],
             )
             .await
             .map_err(storage)?;
+        let mut phones = Vec::new();
+        while let Some(row) = rows.next().await.map_err(storage)? {
+            let ends_after = match row.get_value(4).map_err(storage)? {
+                Value::Null => None,
+                _ => Some(u32::try_from(int(&row, 4)?).map_err(storage)?),
+            };
+            phones.push(Phone {
+                token: text(&row, 0)?.unwrap_or_default(),
+                trial: int(&row, 1)? != 0,
+                asks: int(&row, 2)? != 0,
+                fails: int(&row, 3)? != 0,
+                ends_after,
+            });
+        }
+        Ok(phones)
+    }
+
+    pub async fn forget_phone(&self, token: &str) -> Result<(), CloudError> {
+        self.conn.lock().await.execute("DELETE FROM phones WHERE token = ?", vec![Value::Text(token.to_owned())]).await.map_err(storage)?;
         Ok(())
     }
 }

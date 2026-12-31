@@ -85,6 +85,93 @@ pub struct GitHubSignIn {
     pub code_verifier: String,
 }
 
+/// What an alert is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum About {
+    /// Something waits for the user's yes.
+    Ask,
+    /// A run of an automation failed.
+    Failed,
+    /// A long command is done.
+    Ended,
+}
+
+/// What a computer says for its user's phones. It is passed on and not kept.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Alert {
+    pub about: About,
+    /// What the user calls the computer.
+    pub name: String,
+    /// What the user's devices know it by.
+    pub on: String,
+    /// How long a command ran.
+    #[serde(default)]
+    pub seconds: u32,
+}
+
+impl Alert {
+    /// It ends up on a lock screen, so there is no room for tricks in it.
+    pub fn check(mut self) -> Result<Self, CloudError> {
+        self.name = self.name.chars().filter(|c| !c.is_control()).take(40).collect::<String>().trim().to_owned();
+        let id = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+        if self.name.is_empty() || self.on.is_empty() || self.on.len() > 128 || !self.on.chars().all(id) {
+            return Err(CloudError::Invalid("That is not an alert.".into()));
+        }
+        Ok(self)
+    }
+}
+
+/// A phone that wants alerts, and which ones.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Phone {
+    /// Apple's name for Somme on that phone.
+    pub token: String,
+    /// From Xcode, and not from the store.
+    #[serde(default)]
+    pub trial: bool,
+    pub asks: bool,
+    pub fails: bool,
+    /// Commands that ran at least this many seconds. None is no command.
+    pub ends_after: Option<u32>,
+}
+
+impl Phone {
+    pub fn check(&self) -> Result<(), CloudError> {
+        check_phone_token(&self.token)
+    }
+
+    pub fn wants(&self, alert: &Alert) -> bool {
+        match alert.about {
+            About::Ask => self.asks,
+            About::Failed => self.fails,
+            About::Ended => self.ends_after.is_some_and(|least| alert.seconds >= least),
+        }
+    }
+}
+
+/// It becomes part of an address, so it is letters and digits only.
+pub fn check_phone_token(token: &str) -> Result<(), CloudError> {
+    if token.is_empty() || token.len() > 200 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(CloudError::Invalid("That is not a phone.".into()));
+    }
+    Ok(())
+}
+
+/// A phone that wants no more alerts.
+#[derive(Clone, Deserialize)]
+pub struct PhoneToken {
+    pub token: String,
+}
+
+/// How many phones were told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Told {
+    pub phones: usize,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum CloudError {
     #[error("{0}")]
@@ -102,6 +189,12 @@ pub enum CloudError {
     Provisioning(String),
     #[error("GitHub error: {0}")]
     GitHub(String),
+    #[error("alert error: {0}")]
+    Push(String),
+    #[error("Somme's server can't send alerts yet.")]
+    NoAlerts,
+    #[error("That is a lot of alerts. The next ones can go in a while.")]
+    TooMany,
 }
 
 #[cfg(test)]

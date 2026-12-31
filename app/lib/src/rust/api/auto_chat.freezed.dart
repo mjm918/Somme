@@ -571,7 +571,7 @@ as String,
 
 
 class ChatEventDto_Todos extends ChatEventDto {
-  const ChatEventDto_Todos(final  List<ChatTodoDto> field0): _field0 = field0,super._();
+  const ChatEventDto_Todos( List<ChatTodoDto> field0): _field0 = field0,super._();
   
 
  final  List<ChatTodoDto> _field0;
@@ -857,7 +857,7 @@ as String,
 
 
 class ChatEventDto_Question extends ChatEventDto {
-  const ChatEventDto_Question({required this.id, required this.question, required this.details, required final  List<String> choices}): _choices = choices,super._();
+  const ChatEventDto_Question({required this.id, required this.question, required this.details, required  List<String> choices}): _choices = choices,super._();
   
 
  final  int id;

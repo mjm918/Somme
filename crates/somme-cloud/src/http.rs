@@ -4,7 +4,7 @@ use std::sync::Arc;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, HeaderName, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde_json::json;
 use tower_governor::key_extractor::KeyExtractor;
@@ -13,7 +13,7 @@ use tower_governor::governor::GovernorConfigBuilder;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::trace::TraceLayer;
 
-use crate::domain::{CloudError, GitHubConfig, GitHubRenewal, GitHubSignIn, GitHubToken, SessionView, SyncCredentials};
+use crate::domain::{Alert, CloudError, GitHubConfig, GitHubRenewal, GitHubSignIn, GitHubToken, Phone, PhoneToken, SessionView, SyncCredentials, Told};
 use crate::service::AccountService;
 
 const BODY_LIMIT: usize = 16 * 1024;
@@ -28,7 +28,9 @@ impl IntoResponse for CloudError {
             // Not 403: a proxy on the way answers that for reasons of its own.
             Self::GitHubOver => StatusCode::GONE,
             Self::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
-            Self::Provisioning(_) | Self::GitHub(_) => StatusCode::BAD_GATEWAY,
+            Self::Provisioning(_) | Self::GitHub(_) | Self::Push(_) => StatusCode::BAD_GATEWAY,
+            Self::NoAlerts => StatusCode::NOT_FOUND,
+            Self::TooMany => StatusCode::TOO_MANY_REQUESTS,
         };
         let message = if status.is_server_error() {
             tracing::error!(error = %self, "request failed");
@@ -82,6 +84,20 @@ async fn credentials(State(svc): State<Shared>, headers: HeaderMap) -> Result<Js
     Ok(Json(svc.credentials(bearer(&headers)?).await?))
 }
 
+async fn keep_phone(State(svc): State<Shared>, headers: HeaderMap, Json(phone): Json<Phone>) -> Result<StatusCode, CloudError> {
+    svc.keep_phone(bearer(&headers)?, &phone).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn forget_phone(State(svc): State<Shared>, headers: HeaderMap, Json(phone): Json<PhoneToken>) -> Result<StatusCode, CloudError> {
+    svc.forget_phone(bearer(&headers)?, &phone.token).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn alert(State(svc): State<Shared>, headers: HeaderMap, Json(alert): Json<Alert>) -> Result<Json<Told>, CloudError> {
+    Ok(Json(svc.alert(bearer(&headers)?, alert).await?))
+}
+
 async fn health() -> &'static str {
     "ok"
 }
@@ -94,6 +110,8 @@ pub fn routes(svc: Shared) -> Router {
         .route("/v1/github/token", post(github_token))
         .route("/v1/github/renew", post(renew_github_token))
         .route("/v1/sync/credentials", post(credentials))
+        .route("/v1/phones", put(keep_phone).delete(forget_phone))
+        .route("/v1/alerts", post(alert))
         .with_state(svc)
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
 }
@@ -140,7 +158,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use crate::service::tests::{service, sign_in};
+    use crate::service::tests::{service, service_with_alerts, sign_in};
 
     async fn call(app: &Router, req: Request<Body>) -> (StatusCode, serde_json::Value) {
         let res = app.clone().oneshot(req).await.unwrap();
@@ -208,6 +226,31 @@ mod tests {
         assert_eq!(status, StatusCode::GONE, "GitHub is done with it");
         let (status, _) = call(&app, post_json("/v1/github/renew", json!({ "refreshToken": "ghr_for_3" }))).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "needs a session");
+    }
+
+    #[tokio::test]
+    async fn alerts_over_http() {
+        let (_dir, svc, pusher) = service_with_alerts().await;
+        let token = svc.sign_in_with_github(&sign_in("user-3")).await.unwrap().token;
+        let app = routes(Arc::new(svc));
+        let ask = |method: &str, uri: &str, body: serde_json::Value| {
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+        let phone = json!({ "token": "0a1b", "trial": true, "asks": true, "fails": true, "endsAfter": 60 });
+        assert_eq!(call(&app, ask("PUT", "/v1/phones", phone)).await.0, StatusCode::NO_CONTENT);
+        let happened = json!({ "about": "ended", "name": "MacBook Pro", "on": "device-1", "seconds": 75 });
+        let (status, body) = call(&app, ask("POST", "/v1/alerts", happened.clone())).await;
+        assert_eq!((status, &body["phones"]), (StatusCode::OK, &json!(1)));
+        assert_eq!(pusher.sent.lock().unwrap()[0].0, "0a1b");
+        assert_eq!(call(&app, ask("DELETE", "/v1/phones", json!({ "token": "0a1b" }))).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(call(&app, ask("POST", "/v1/alerts", happened.clone())).await.1["phones"], 0);
+        assert_eq!(call(&app, post_json("/v1/alerts", happened)).await.0, StatusCode::UNAUTHORIZED);
     }
 
     #[test]
