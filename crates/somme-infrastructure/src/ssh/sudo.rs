@@ -80,8 +80,19 @@ trap 'exit 129' HUP INT TERM
 (
   cd -P -- "$d" || exit
   if [ "$(pwd -P)" != "${f%/}/${d#./}" ] || [ ! -O . ] || [ -n "$(ls -A)" ]; then echo "Someone else changed that folder meanwhile." >&2; exit 74; fi
-  cp -RPp -- "$2" new && place new "../$n"
+  cp -a -- "$2" new && place new "../$n"
 )"#;
+
+/// Whether `$2` and the folder it goes to are on one disk, mounted once: only
+/// then does `mv` just change the name. Else it would copy to the name itself,
+/// so that goes the way of [`COPY`], and what was moved is taken away last.
+const ONE_DISK: &str = r#"disk() {
+  a=$(stat -c %d -- "$1" 2>/dev/null || stat -f %d -- "$1" 2>/dev/null) && b=$(df -P -- "$2" 2>/dev/null | sed -n '$s/.*% *//p') && [ -n "$a" ] && [ -n "$b" ] && echo "$a $b"
+}
+one_disk() { x=$(disk "$2" "$(dirname -- "$2")") && y=$(disk . .) && [ "$x" = "$y" ]; }
+if [ -d "$2" ] && [ ! -L "$2" ]; then
+  case "$(pwd -P)/" in "$(cd -P -- "$2" && pwd -P)"/*) echo "A folder can't be moved into itself." >&2; exit 74;; esac
+fi"#;
 
 /// `$1` is where the file goes. The input is the password line, the file's
 /// size on a line, then the file, which waits in a private file while sudo
@@ -229,7 +240,7 @@ pub async fn copy(conn: &Connection, from: &str, to: &str) -> Result<(), Gateway
 fn root_script(change: RootChange<'_>) -> (String, Vec<String>) {
     match change {
         RootChange::Rename { from, to } => (
-            format!("set -- \"$2\" \"$1\"\n{NOT_THERE}\n{IN_ITS_FOLDER}\nplace \"$2\" \"./$n\""),
+            format!("set -- \"$2\" \"$1\"\n{NOT_THERE}\n{IN_ITS_FOLDER}\n{ONE_DISK}\nif one_disk \"$1\" \"$2\"; then place \"$2\" \"./$n\"; exit; fi\n{COPY} && rm -rf -- \"$2\""),
             vec![from.to_owned(), to.to_owned()],
         ),
         RootChange::Copy { from, to } => (
@@ -680,7 +691,8 @@ exec "$@"
             names.sort();
             names
         };
-        for (program, copies) in [("cp", true), ("mv", true), ("mv", false)] {
+        // What moves to another disk is copied there: `stat` says it is one.
+        for (program, copies, far) in [("cp", true, false), ("mv", true, false), ("mv", false, false), ("cp", false, true), ("mv", false, true)] {
             let server = Server::new();
             let (shared, private) = (server.path("shared"), server.path("private"));
             std::fs::create_dir(&shared).unwrap();
@@ -691,6 +703,9 @@ exec "$@"
             // nothing is there, and then a link to a folder of root's is.
             let real = if Path::new(&format!("/bin/{program}")).exists() { "/bin" } else { "/usr/bin" };
             server.shim(program, &format!("#!/bin/sh\n[ \"$1\" = --help ] || ln -s {} {} 2>/dev/null\nexec {real}/{program} \"$@\"\n", quote(&private), quote(&to)));
+            if far {
+                server.shim("stat", "#!/bin/sh\n[ \"$2\" = %d ] && echo $$ && exit\nexec /usr/bin/stat \"$@\"\n");
+            }
             let change = if copies { RootChange::Copy { from: &from, to: &to } } else { RootChange::Rename { from: &from, to: &to } };
             let out = server.change(change);
             assert!(matches!(failure(&out), GatewayError::Session(reason) if reason.contains("page is there already")), "{program}: {}", String::from_utf8_lossy(&out.stderr));
@@ -698,6 +713,20 @@ exec "$@"
             assert_eq!(std::fs::read_to_string(&from).unwrap(), "mine");
             assert_eq!(names(&shared), ["page"], "nothing of the copy is left");
         }
+
+        // With nobody in the way it arrives there, and is gone here.
+        let server = Server::new();
+        server.shim("stat", "#!/bin/sh\n[ \"$2\" = %d ] && echo $$ && exit\nexec /usr/bin/stat \"$@\"\n");
+        let (from, to) = (server.path("site"), server.path("moved site"));
+        std::fs::create_dir(&from).unwrap();
+        std::fs::write(format!("{from}/page"), "mine").unwrap();
+        let out = server.change(RootChange::Rename { from: &from, to: &to });
+        assert_eq!(out.status, Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read_to_string(format!("{to}/page")).unwrap(), "mine");
+        assert!(!Path::new(&from).exists());
+        let out = server.change(RootChange::Rename { from: &to, to: &format!("{to}/inside") });
+        assert!(matches!(failure(&out), GatewayError::Session(reason) if reason.contains("into itself")));
+        assert_eq!(names(&to), ["page"]);
 
         // The folder it copies into is swapped for a link: it does not go in.
         let server = Server::new();
