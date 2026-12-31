@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/cupertino.dart';
 
 import 'icons.dart';
@@ -73,29 +75,54 @@ class PhonePage extends StatelessWidget {
   }
 }
 
-/// What scrolls under the bar at the top fades out there.
+/// What scrolls under the bar at the top fades out there, and blurs, so the
+/// title over it can be read.
 class TopFade extends StatelessWidget {
-  const TopFade({super.key, this.color});
+  const TopFade({super.key, this.color, this.amount = 1});
   final Color? color;
+
+  /// 0 for nothing of it, 1 for all.
+  final double amount;
 
   @override
   Widget build(BuildContext context) {
+    if (amount <= 0) return const SizedBox.shrink();
     final ground = color ?? Look.of(context).ground.first;
+    final bar = MediaQuery.paddingOf(context).top + (you ? 50 : 44), whole = bar + (you ? 4 : 12);
     return Positioned(
       top: 0,
       left: 0,
       right: 0,
-      height: MediaQuery.paddingOf(context).top + 54,
+      height: whole,
       child: IgnorePointer(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              stops: you ? const [0, .92, 1] : const [0, .62, 1],
-              colors: you ? [ground, ground, ground.withValues(alpha: 0)] : [ground, ground.withValues(alpha: .86), ground.withValues(alpha: 0)],
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (!you)
+              Align(
+                alignment: Alignment.topCenter,
+                child: ClipRect(
+                  child: BackdropFilter(
+                    filter: ui.ImageFilter.blur(sigmaX: 16 * amount, sigmaY: 16 * amount, tileMode: TileMode.mirror),
+                    child: SizedBox(width: double.infinity, height: bar),
+                  ),
+                ),
+              ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0, bar / whole, 1],
+                  colors: [
+                    ground.withValues(alpha: amount),
+                    ground.withValues(alpha: (you ? 1 : .8) * amount),
+                    ground.withValues(alpha: 0),
+                  ],
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

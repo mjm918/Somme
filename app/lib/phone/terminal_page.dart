@@ -13,12 +13,12 @@ import '../features/terminal/term_paint.dart';
 import '../src/rust/api/terminal.dart' as rs;
 import 'ask_sheet.dart';
 import 'computers.dart';
-import 'home.dart' show folderName;
 import 'icons.dart';
 import 'keys.dart';
 import 'look.dart';
 import 'notes_page.dart' show openNote;
 import 'open_terms.dart';
+import 'running.dart';
 import 'server_page.dart' show addressOf;
 import 'snippets_page.dart' show openSnippet;
 import 'system.dart';
@@ -293,7 +293,7 @@ class _TerminalState extends State<_Terminal> {
       default:
     }
     if (_atPrompt && _promptKey(key)) return;
-    _raw(key.name_!, ctrl: key == TermKey.ctrlC || _ctrl, shift: key == TermKey.shiftTab);
+    _raw(key.name_!, ctrl: key == TermKey.stop || _ctrl, shift: key == TermKey.shiftTab);
     if (_ctrl) setState(() => _ctrl = false);
   }
 
@@ -314,7 +314,7 @@ class _TerminalState extends State<_Terminal> {
         }
       case TermKey.tab || TermKey.shiftTab:
         unawaited(_complete());
-      case TermKey.escape || TermKey.ctrlC:
+      case TermKey.escape || TermKey.stop:
         if (_box.text.isEmpty) return false;
         _box.clear();
       default:
@@ -747,9 +747,8 @@ class _TerminalState extends State<_Terminal> {
   }
 
   String _title(rs.Frame? f) {
-    if (term.hostId != null) return term.label;
     if (f == null) return term.label;
-    return computers.nameOf(term.deviceId, term.joinedTab) ?? folderName(f.cwdShort ?? f.title);
+    return nameOfTerm(term);
   }
 
   Widget _screen(rs.Frame f, int? block, int rows, rs.TermTheme theme, Color ground) => TermScreen(

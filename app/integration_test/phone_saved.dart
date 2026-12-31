@@ -10,8 +10,10 @@ import 'package:somme/features/secrets/secrets_model.dart';
 import 'package:somme/phone/activity.dart';
 import 'package:somme/features/terminal/term_controller.dart';
 import 'package:somme/phone/library_page.dart';
+import 'package:somme/phone/look.dart' show Tap;
 import 'package:somme/phone/notes_page.dart' show NotePage;
-import 'package:somme/phone/now_bar.dart';
+import 'package:somme/phone/running.dart';
+import 'package:somme/phone/small_term.dart';
 import 'package:somme/phone/open_terms.dart';
 import 'package:somme/phone/system.dart';
 import 'package:somme/phone/terminal_page.dart';
@@ -259,18 +261,70 @@ Future<void> saved(WidgetTester tester) async {
     await shot(tester, '98-beside');
   });
 
-  await part(tester, 'the bar while something runs', () async {
-    final busy = withCommand('echo beside');
-    rs.termRun(id: busy.id, text: 'sleep 300');
-    await until(tester, () => busy.busy, 'it to run');
-    await see(tester, find.bySemanticsLabel('Stop it'));
-    await shot(tester, '99a-running-bar');
-    await light('99b-running-bar-light');
-    await tapSign('Stop it');
+  await part(tester, 'stopping what runs, at its own terminal', () async {
+    final busy = withCommand('echo beside'), other = withCommand('whoami');
+    for (final term in [busy, other]) {
+      rs.termRun(id: term.id, text: 'sleep 300');
+    }
+    await until(tester, () => busy.busy && other.busy, 'both to run');
+    // The one opened first keeps its plain name.
+    expect([nameOfTerm(busy), nameOfTerm(other)], ['shop-prod', 'shop-prod 2']);
+    // Longer than the bar of before took to come.
+    await settle(tester, 9000);
+    expect(find.bySemanticsLabel('Stop it'), findsNothing);
+    await tapText('Terminals');
+    await shot(tester, '99a-both-run');
+
+    // From its card, which says what is stopped, and where.
+    final card = find.ancestor(of: find.byWidgetPredicate((it) => it is SmallTerm && it.term == busy), matching: find.byType(Tap)).first;
+    await tester.ensureVisible(card);
+    await settle(tester, 300);
+    await holdOn(tester, card);
+    await see(tester, find.text('Stop What Runs'));
+    await shot(tester, '99b-card-menu');
+    await tapText('Stop What Runs');
+    await see(tester, find.text('Stop what runs in “${nameOfTerm(busy)}”?'));
+    await see(tester, find.text('sleep 300'));
     await shot(tester, '99c-stop-it');
+    await light('99c-stop-it-light');
     await tapText('Stop It');
     await until(tester, () => !busy.busy, 'it to stop');
-    await until(tester, () => find.bySemanticsLabel('Stop it').evaluate().isEmpty, 'the bar to go');
+    expect(other.busy, isTrue, reason: 'only that one stops');
+    await until(tester, () => find.text('Let It Run').evaluate().isEmpty, 'the sheet to go');
+    await holdOn(tester, card);
+    await see(tester, find.text('Close'));
+    expect(find.text('Stop What Runs'), findsNothing, reason: 'nothing runs there now');
+    await tester.tapAt(const Offset(5, 5));
+    await settle(tester, 500);
+
+    // In the terminal itself, by the key that says stop.
+    openTermPage(tester.element(find.byType(LibraryPage, skipOffstage: false)), other);
+    await see(tester, find.text('stop'));
+    await shot(tester, '99d-stop-key');
+    await tapText('stop');
+    await until(tester, () => !other.busy, 'the other one to stop');
+    await until(tester, () => find.text('stop').evaluate().isEmpty, 'the keys to go');
+  });
+
+  await part(tester, 'the title stays while a page scrolls', () async {
+    for (final page in ['Library', 'Terminals']) {
+      await tapText(page);
+      // The finger stays down: a short page would go back by itself.
+      final finger = await tester.startGesture(tester.getCenter(find.byType(CustomScrollView).hitTestable().first));
+      for (var i = 0; i < 14; i++) {
+        await finger.moveBy(const Offset(0, -12));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await settle(tester, 400);
+      // The way to the page, the big title and the small one.
+      expect(find.text(page), findsNWidgets(3));
+      await shot(tester, '99e-title-${page.toLowerCase()}');
+      await light('99e-title-${page.toLowerCase()}-light');
+      await finger.moveBy(const Offset(0, 400));
+      await finger.up();
+      await settle(tester, 900);
+      expect(find.text(page), findsNWidgets(2));
+    }
   });
 
   await part(tester, 'two fingers for the size', () async {

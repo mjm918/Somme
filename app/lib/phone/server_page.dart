@@ -16,6 +16,7 @@ import 'note_paper.dart';
 import 'notes_page.dart';
 import 'open_terms.dart';
 import 'parts.dart';
+import 'running.dart';
 import 'server_edit.dart';
 import 'snippets_page.dart';
 import 'terminal_page.dart';

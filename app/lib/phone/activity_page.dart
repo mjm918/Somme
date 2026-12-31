@@ -14,7 +14,7 @@ import 'flows_page.dart';
 import 'home.dart';
 import 'icons.dart';
 import 'look.dart';
-import 'now_bar.dart';
+import 'running.dart';
 import 'open_terms.dart';
 import 'parts.dart';
 import 'settings.dart';
@@ -85,7 +85,7 @@ class ActivityPage extends StatelessWidget {
                   ListRow(
                     icon: PhIcon.terminalWindow,
                     title: term.blocks.lastOrNull?.command.split('\n').first ?? 'A program',
-                    sub: 'On ${placeOfTerm(term)}',
+                    sub: whereOf(nameOfTerm(term), placeOfTerm(term)),
                     chevron: true,
                     onTap: () => openTermPage(context, term),
                   ),
@@ -93,7 +93,7 @@ class ActivityPage extends StatelessWidget {
                   ListRow(
                     icon: computerIcon(device.name),
                     title: tab.doing!.split('\n').first,
-                    sub: 'On ${tab.server ?? device.name}',
+                    sub: whereOf(nameOfTab(device.id, tab), device.name),
                     chevron: true,
                     onTap: () => openTerminal(context, () => openTerms.join(device.id, device.name, tab.id), device.name),
                   ),

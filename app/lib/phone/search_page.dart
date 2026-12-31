@@ -11,12 +11,12 @@ import '../src/rust/api/data.dart' as data;
 import 'board_page.dart';
 import 'computers.dart';
 import 'files_page.dart' show FindBar;
-import 'home.dart';
 import 'icons.dart';
 import 'look.dart';
 import 'notes_page.dart';
 import 'open_terms.dart';
 import 'parts.dart';
+import 'running.dart';
 import 'secrets_page.dart';
 import 'server_page.dart';
 import 'snippets_page.dart';
@@ -84,7 +84,7 @@ class _SearchPageState extends State<SearchPage> {
       _Found(
         'Open now',
         PhIcon.terminalWindow,
-        term.hostId != null ? term.label : folderName(term.frame?.cwdShort ?? term.title),
+        nameOfTerm(term),
         computers.all.where((device) => device.id == term.deviceId).firstOrNull?.name ?? 'On a server',
         '${term.label} ${term.frame?.cwd ?? ''}',
         () => unawaited(Navigator.of(context).push(pageOf<void>((_) => TerminalPage(term, place: term.label)))),

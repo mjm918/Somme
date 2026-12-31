@@ -15,7 +15,7 @@ import 'computers.dart';
 import 'icons.dart';
 import 'library_page.dart';
 import 'look.dart';
-import 'now_bar.dart';
+import 'running.dart';
 import 'open_terms.dart';
 import 'parts.dart';
 import 'search_page.dart';
@@ -110,7 +110,6 @@ class _PhoneHomeState extends State<PhoneHome> {
               bottom: 0,
               child: Column(
                 children: [
-                  const NowBar(),
                   ColoredBox(
                     color: l.card,
                     child: Padding(
@@ -138,7 +137,6 @@ class _PhoneHomeState extends State<PhoneHome> {
               bottom: (MediaQuery.paddingOf(context).bottom - 12).clamp(12, 40),
               child: Column(
                 children: [
-                  const NowBar(),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -374,7 +372,7 @@ class _TerminalsPageState extends State<TerminalsPage> {
           ]),
         ),
         children: [
-          if (all.isEmpty) const _NoComputers(),
+          if (all.isEmpty) ...[const _NoComputers(), const SizedBox(height: 16)],
           for (final device in all) ...[_Computer(device), const SizedBox(height: 16)],
           if (servers.isNotEmpty) ...[
             const PartHead('Servers', icon: PhIcon.hardDrives),
@@ -537,13 +535,6 @@ class _Card extends StatelessWidget {
   }
 }
 
-/// The last part of a folder's path, as its name.
-String folderName(String path) {
-  if (path == '~') return 'Home folder';
-  final parts = path.split('/').where((part) => part.isNotEmpty);
-  return parts.isEmpty ? path : parts.last;
-}
-
 /// What a terminal does now, in a few words.
 String termDoing(TermController term) => switch (term.frame?.status) {
   _ when term.finding => 'Finding it again',
@@ -567,10 +558,15 @@ class _OpenCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _Card(
     screen: SmallTerm(term),
-    title: name ?? computers.nameOf(term.deviceId, term.joinedTab) ?? (term.hostId != null ? term.label : folderName(term.frame?.cwdShort ?? term.title)),
+    title: name ?? nameOfTerm(term),
     sub: termDoing(term),
     onTap: () => unawaited(Navigator.of(context).push(pageOf<void>((_) => TerminalPage(term, place: place)))),
-    onLong: () => unawaited(showMenuOf(context, [MenuChoice(term.joined ? 'Leave It on $place' : 'Close', PhIcon.x, () => unawaited(_close(context)))])),
+    onLong: () => unawaited(
+      showMenuOf(context, title: name ?? nameOfTerm(term), [
+        if (term.busy) MenuChoice('Stop What Runs', PhIcon.stop, () => unawaited(stopWhatRuns(context, term))),
+        MenuChoice(term.joined ? 'Leave It on $place' : 'Close', PhIcon.x, () => unawaited(_close(context))),
+      ]),
+    ),
   );
 }
 
@@ -585,7 +581,7 @@ class _TabCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = Look.of(context);
     final term = openTerms.joined(device.id, tab.id);
-    final name = tab.name ?? tab.server ?? folderName(tab.title);
+    final name = nameOfTab(device.id, tab);
     if (term != null) return _OpenCard(term, place: device.name, name: name);
     final doing = tab.doing;
     final theme = core.look.theme;

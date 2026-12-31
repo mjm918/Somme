@@ -10,7 +10,7 @@ enum TermKey {
   tab('tab', 'Tab: take the suggestion', name_: 'tab'),
   shiftTab('⇧tab', 'Shift Tab', name_: 'tab'),
   ctrl('ctrl', 'Control, for the next letter'),
-  ctrlC('⌃C', 'Control C: stop it', name_: 'c'),
+  stop('stop', 'Stop what runs: Control C', name_: 'c'),
   pipe('|', 'Pipe', text: '|'),
   slash('/', 'Slash', text: '/'),
   one('1', 'One', text: '1'),
@@ -38,7 +38,7 @@ enum TermKey {
   static const typing = [escape, tab, ctrl, arrows, pipe, slash, keyboard];
 
   /// While a program runs and the keyboard is down: enough to answer it.
-  static const answering = [one, two, three, escape, shiftTab, ctrlC, arrows];
+  static const answering = [one, two, three, escape, shiftTab, stop, arrows];
 }
 
 /// A row of keys over the box.
