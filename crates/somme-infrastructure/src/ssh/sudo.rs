@@ -51,6 +51,38 @@ const NO_LINK: &str = r#"if [ -L "$1" ]; then echo "${1##*/} is a link. Somme do
 /// Refuses a `$1` that is there already.
 const NOT_THERE: &str = r#"if [ -e "$1" ] || [ -L "$1" ]; then echo "${1##*/} is there already." >&2; exit 73; fi"#;
 
+/// Goes to the folder `$1` is in, and stays there whatever becomes of the
+/// path. `$n` is the name in it. `place` then gives something its name in one
+/// step: never over what turned up there since, nor through a link. An old
+/// busybox on Linux can only look first.
+const IN_ITS_FOLDER: &str = r#"case "$2" in /*) ;; *) set -- "$1" "$PWD/$2" ;; esac
+n=${1##*/}
+cd -P -- "$(dirname -- "$1")" || exit
+place() {
+  if mv --help 2>&1 | grep -q -e -T; then mv -nT -- "$1" "$2"
+  elif [ "$(uname)" != Linux ]; then mv -nh -- "$1" "$2"
+  else [ -e "$2" ] || [ -L "$2" ] || mv -- "$1" "$2"; fi
+  s=$?
+  [ -e "$1" ] || [ -L "$1" ] || return 0
+  if [ -e "$2" ] || [ -L "$2" ]; then echo "$n is there already." >&2; return 73; fi
+  [ "$s" -ne 0 ] || s=1
+  return "$s"
+}"#;
+
+/// Copies `$2` into a new folder only this user can open, and puts it in its
+/// place from there: whoever else can write in that folder can't point the
+/// copy elsewhere. Links are copied as links. What came of a copy that failed
+/// goes again.
+const COPY: &str = r#"f=$(pwd -P)
+d=$(mktemp -d ./.somme.XXXXXX) || exit
+trap 'rm -rf -- "$d"' EXIT
+trap 'exit 129' HUP INT TERM
+(
+  cd -P -- "$d" || exit
+  if [ "$(pwd -P)" != "${f%/}/${d#./}" ] || [ ! -O . ] || [ -n "$(ls -A)" ]; then echo "Someone else changed that folder meanwhile." >&2; exit 74; fi
+  cp -RPp -- "$2" new && place new "../$n"
+)"#;
+
 /// `$1` is where the file goes. The input is the password line, the file's
 /// size on a line, then the file, which waits in a private file while sudo
 /// reads the password. A file that did not arrive whole is never copied. A
@@ -197,14 +229,12 @@ pub async fn copy(conn: &Connection, from: &str, to: &str) -> Result<(), Gateway
 fn root_script(change: RootChange<'_>) -> (String, Vec<String>) {
     match change {
         RootChange::Rename { from, to } => (
-            format!("set -- \"$2\" \"$1\"\n{NOT_THERE}\nmv -- \"$2\" \"$1\""),
+            format!("set -- \"$2\" \"$1\"\n{NOT_THERE}\n{IN_ITS_FOLDER}\nplace \"$2\" \"./$n\""),
             vec![from.to_owned(), to.to_owned()],
         ),
-        // What came of a copy that failed goes again: nothing was there before.
-        // Links are copied as links, so a copy never leads out of the folder.
         RootChange::Copy { from, to } => (
             format!(
-                "set -- \"$2\" \"$1\"\n{NOT_THERE}\ncase \"$1/\" in \"$2\"/*) echo \"A folder can't be copied into itself.\" >&2; exit 74;; esac\ncp -RPp -- \"$2\" \"$1\" || {{ s=$?; rm -rf -- \"$1\"; exit $s; }}"
+                "set -- \"$2\" \"$1\"\n{NOT_THERE}\ncase \"$1/\" in \"$2\"/*) echo \"A folder can't be copied into itself.\" >&2; exit 74;; esac\n{IN_ITS_FOLDER}\n{COPY}"
             ),
             vec![from.to_owned(), to.to_owned()],
         ),
@@ -498,6 +528,13 @@ exec "$@"
             self.run_args(&as_root(&inner), &refs, "", b"\n")
         }
 
+        /// Puts a program before the real one of that name.
+        fn shim(&self, name: &str, script: &str) {
+            let shim = self.dir.path().join("bin").join(name);
+            std::fs::write(&shim, script).unwrap();
+            std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
         fn temp_files(&self) -> usize {
             std::fs::read_dir(self.dir.path().join("tmp")).unwrap().count()
         }
@@ -634,6 +671,45 @@ exec "$@"
         assert!(!Path::new(&other).exists());
         ok(server.change(RootChange::Remove { path: &dir, is_dir: true }));
         assert!(!Path::new(&dir).exists());
+    }
+
+    #[test]
+    fn a_link_put_there_meanwhile_leads_no_copy_or_move_astray() {
+        let names = |dir: &str| {
+            let mut names: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+            names.sort();
+            names
+        };
+        for (program, copies) in [("cp", true), ("mv", true), ("mv", false)] {
+            let server = Server::new();
+            let (shared, private) = (server.path("shared"), server.path("private"));
+            std::fs::create_dir(&shared).unwrap();
+            std::fs::create_dir(&private).unwrap();
+            let (from, to) = (server.path("page"), format!("{shared}/page"));
+            std::fs::write(&from, "mine").unwrap();
+            // Someone who may write there is quick: the name is looked for,
+            // nothing is there, and then a link to a folder of root's is.
+            let real = if Path::new(&format!("/bin/{program}")).exists() { "/bin" } else { "/usr/bin" };
+            server.shim(program, &format!("#!/bin/sh\n[ \"$1\" = --help ] || ln -s {} {} 2>/dev/null\nexec {real}/{program} \"$@\"\n", quote(&private), quote(&to)));
+            let change = if copies { RootChange::Copy { from: &from, to: &to } } else { RootChange::Rename { from: &from, to: &to } };
+            let out = server.change(change);
+            assert!(matches!(failure(&out), GatewayError::Session(reason) if reason.contains("page is there already")), "{program}: {}", String::from_utf8_lossy(&out.stderr));
+            assert!(names(&private).is_empty(), "{program}");
+            assert_eq!(std::fs::read_to_string(&from).unwrap(), "mine");
+            assert_eq!(names(&shared), ["page"], "nothing of the copy is left");
+        }
+
+        // The folder it copies into is swapped for a link: it does not go in.
+        let server = Server::new();
+        let (shared, private) = (server.path("shared"), server.path("private"));
+        std::fs::create_dir(&shared).unwrap();
+        std::fs::create_dir(&private).unwrap();
+        let from = server.path("page");
+        std::fs::write(&from, "mine").unwrap();
+        server.shim("mktemp", &format!("#!/bin/sh\nln -s {} ./.somme.swapped && echo ./.somme.swapped\n", quote(&private)));
+        let out = server.change(RootChange::Copy { from: &from, to: &format!("{shared}/page") });
+        assert_eq!(out.status, Some(74), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(names(&private).is_empty() && names(&shared).is_empty());
     }
 
     #[test]

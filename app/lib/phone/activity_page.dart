@@ -299,7 +299,10 @@ class _AskSheetState extends State<AskSheet> {
           _Fact(computerIcon(asked.on.name), 'Asked from ${asked.on.name}', sub: sentence(sinceWords(asked.since))),
         ]),
         const SizedBox(height: 14),
-        SolidButton('Allow Once$_with', main: true, busy: _saying, onTap: () => unawaited(_answer(true))),
+        if (asked.cut)
+          Text('It is too long to show whole here. Read it and allow it on ${asked.on.name}.', textAlign: TextAlign.center, style: sys(16, l.tx, line: 21))
+        else
+          SolidButton('Allow Once$_with', main: true, busy: _saying, onTap: () => unawaited(_answer(true))),
         const SizedBox(height: 8),
         SolidButton('Deny', onTap: _saying ? null : () => unawaited(_answer(false))),
       ],

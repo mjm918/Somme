@@ -9,8 +9,13 @@ import 'system.dart';
 /// Alerts from the user's computers while Somme is put away: which ones, and
 /// whether this phone gets them.
 class Alerts extends ChangeNotifier {
+  /// Apple does not let Somme send alerts yet: push is not turned on for the
+  /// app, and Somme's server has no key for it. Nobody is offered them until
+  /// both are there. Tests try them all the same.
+  static const _ready = false;
+
   /// Android takes them from Google only, which Somme does not talk to yet.
-  bool get can => defaultTargetPlatform == TargetPlatform.iOS && (core.account.value?.signedIn ?? false);
+  bool get can => (_ready || core.testing) && defaultTargetPlatform == TargetPlatform.iOS && (core.account.value?.signedIn ?? false);
 
   bool get on => can && phoneChoices.alerts.any;
 

@@ -49,6 +49,10 @@ pub struct Question {
     pub secrets_from: Option<String>,
     /// When it was asked, in ms.
     pub since: i64,
+    /// It is so long that part of it is left out. A phone can say no to it,
+    /// but not yes: nobody can allow what they can't read.
+    #[serde(default)]
+    pub cut: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -68,6 +72,7 @@ impl News {
                 if let Some((end, _)) = text.char_indices().nth(MOST_SCRIPT) {
                     text.truncate(end);
                     text.push_str("\n…");
+                    ask.cut = true;
                 }
             }
         }
@@ -76,6 +81,17 @@ impl News {
             self.runs.pop();
         }
         self
+    }
+
+    /// Why a phone that was told this may not say `what`. It says yes only to
+    /// what it was shown, and shown whole.
+    fn refuses(&self, what: &Say) -> Option<&'static str> {
+        let Say::Answer { id, allow: true } = what else { return None };
+        match self.asks.iter().find(|ask| ask.id == *id) {
+            Some(ask) if ask.cut => Some("It is too long to show whole on a phone. Allow it on the computer."),
+            Some(_) => None,
+            None => Some("It was answered already, or waited too long."),
+        }
     }
 }
 
@@ -146,9 +162,12 @@ impl serve::Caller {
                 frame = heard.recv() => match frame {
                     Some((Kind::Say, body)) if self.devices.may_look(&self.from) => {
                         let answer = match wire::json::<Say>(&body) {
-                            Ok(say) => match desk.say(say, &device).await {
-                                Ok(()) => Answer::Yes { hooks: false, files: false },
-                                Err(why) => Answer::no(why),
+                            Ok(say) => match said.refuses(&say) {
+                                Some(why) => Answer::no(why),
+                                None => match desk.say(say, &device).await {
+                                    Ok(()) => Answer::Yes { hooks: false, files: false },
+                                    Err(why) => Answer::no(why),
+                                },
                             },
                             Err(_) => Answer::no(format!("Somme on {} is older than this one. Update it.", self.devices.name())),
                         };

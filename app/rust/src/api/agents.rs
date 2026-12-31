@@ -104,6 +104,7 @@ pub fn ask(ask: GuardAsk) {
         secrets: ask.secrets.as_ref().map(|s| s.names.clone()).unwrap_or_default(),
         secrets_from: ask.secrets.as_ref().map(|s| s.from.clone()),
         since: now_ms(),
+        cut: false,
     };
     ASKS.lock().insert(id, Waiting { question, answer: ask.answer });
     super::news::changed();

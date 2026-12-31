@@ -30,6 +30,9 @@ class Asked {
   String? get secretsFrom => _j['secrets_from'] as String?;
   int get since => (_j['since'] as num?)?.toInt() ?? 0;
 
+  /// It is too long to come here whole, so only a no can be said here.
+  bool get cut => _j['cut'] == true;
+
   bool same(Asked other) => other.id == id && other.on.id == on.id;
 }
 

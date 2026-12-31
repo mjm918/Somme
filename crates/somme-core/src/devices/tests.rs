@@ -345,9 +345,9 @@ struct OneQuestion {
 
 impl OneQuestion {
     fn new() -> Arc<Self> {
-        let ask = news::Question { id: 7, who: "An agent".into(), script: "x".repeat(news::MOST_SCRIPT + 5), ..Default::default() };
+        let ask = |id, letters| news::Question { id, who: "An agent".into(), script: "x".repeat(letters), ..Default::default() };
         Arc::new(Self {
-            news: Mutex::new(news::News { asks: vec![ask], runs: vec![serde_json::json!({"status": "running"})] }),
+            news: Mutex::new(news::News { asks: vec![ask(7, news::MOST_SCRIPT), ask(8, news::MOST_SCRIPT + 5)], runs: vec![serde_json::json!({"status": "running"})] }),
             changes: tokio::sync::watch::channel(0).0,
             heard: Mutex::default(),
         })
@@ -401,7 +401,23 @@ async fn a_phone_sees_what_waits_and_answers_it_after_an_always() {
     let first = told.lock()[0].clone();
     let news::Told::News(first) = first else { panic!("{first:?}") };
     assert_eq!((first.asks[0].id, first.runs.len()), (7, 1));
-    assert_eq!(first.asks[0].script.chars().count(), news::MOST_SCRIPT + 2);
+    assert!(!first.asks[0].cut && first.asks[0].script.len() == news::MOST_SCRIPT);
+    assert!(first.asks[1].cut);
+    assert_eq!(first.asks[1].script.chars().count(), news::MOST_SCRIPT + 2);
+
+    // A yes to what the phone could not show whole, or never heard of, does
+    // not even reach the desk. A no does.
+    for (id, why) in [(8, "too long"), (99, "answered already")] {
+        watch.say(news::Say::Answer { id, allow: true }).unwrap();
+        until("the refusal", || told.lock().len() == 2).await;
+        assert!(matches!(told.lock().pop(), Some(news::Told::Done(Some(said))) if said.contains(why)));
+    }
+    assert!(desk.heard.lock().is_empty());
+    watch.say(news::Say::Answer { id: 8, allow: false }).unwrap();
+    until("the no, and one question left", || told.lock().len() == 3).await;
+    assert!(matches!(&told.lock()[2], news::Told::News(news) if news.asks.len() == 1));
+    told.lock().truncate(1);
+    desk.heard.lock().clear();
 
     watch.say(news::Say::Answer { id: 7, allow: true }).unwrap();
     until("the answer, and the question gone", || told.lock().len() == 3).await;
