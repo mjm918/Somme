@@ -36,11 +36,21 @@ s=$?
 rm -f -- "$t"
 exit $s"#;
 
+/// `folder_of` puts the folder of a path in `$dir`. Not with `dirname` in
+/// `$(…)`: that drops line breaks at the end, so for a folder named like that
+/// it would name the one beside it. Paths are never read back that way here,
+/// or with a dot after them.
+const FOLDER_OF: &str = r#"folder_of() {
+  dir=${1%/}
+  case "$dir" in "") dir=/ ;; */*) dir=${dir%/*}; dir=${dir:-/} ;; *) dir=. ;; esac
+}"#;
+
 /// Gives `$1` the owner of the folder it is in, for something new made as
 /// root. GNU `stat` first, then the BSD one. Nothing is said when it fails:
 /// the file is there, owned by root.
 /// `chown -h` changes a link itself, never what it points to.
-const OWN_LIKE_FOLDER: &str = r#"o=$(stat -c '%u:%g' -- "$(dirname -- "$1")" 2>/dev/null || stat -f '%u:%g' -- "$(dirname -- "$1")" 2>/dev/null) && chown -h -- "$o" "$1" 2>/dev/null
+const OWN_LIKE_FOLDER: &str = r#"folder_of "$1"
+o=$(stat -c '%u:%g' -- "$dir" 2>/dev/null || stat -f '%u:%g' -- "$dir" 2>/dev/null) && chown -h -- "$o" "$1" 2>/dev/null
 :"#;
 
 /// Refuses a `$1` that is a link. As root, writing or changing modes
@@ -55,9 +65,11 @@ const NOT_THERE: &str = r#"if [ -e "$1" ] || [ -L "$1" ]; then echo "${1##*/} is
 /// path. `$n` is the name in it. `place` then gives something its name in one
 /// step: never over what turned up there since, nor through a link. An old
 /// busybox on Linux can only look first.
-const IN_ITS_FOLDER: &str = r#"case "$2" in /*) ;; *) set -- "$1" "$PWD/$2" ;; esac
+const IN_ITS_FOLDER: &str = r#"case "$1" in /*) ;; *) set -- "$PWD/$1" "$2" ;; esac
+case "$2" in /*) ;; *) set -- "$1" "$PWD/$2" ;; esac
 n=${1##*/}
-cd -P -- "$(dirname -- "$1")" || exit
+folder_of "$1"
+cd -P -- "$dir" || exit
 place() {
   if mv --help 2>&1 | grep -q -e -T; then mv -nT -- "$1" "$2"
   elif [ "$(uname)" != Linux ]; then mv -nh -- "$1" "$2"
@@ -73,7 +85,8 @@ place() {
 /// place from there: whoever else can write in that folder can't point the
 /// copy elsewhere. Links are copied as links. What came of a copy that failed
 /// goes again.
-const COPY: &str = r#"f=$(pwd -P)
+const COPY: &str = r#"f=$(pwd -P; echo .)
+f=${f%??}
 d=$(mktemp -d ./.somme.XXXXXX) || exit
 trap 'rm -rf -- "$d"' EXIT
 trap 'exit 129' HUP INT TERM
@@ -89,21 +102,25 @@ trap 'exit 129' HUP INT TERM
 const ONE_DISK: &str = r#"disk() {
   a=$(stat -c %d -- "$1" 2>/dev/null || stat -f %d -- "$1" 2>/dev/null) && b=$(df -P -- "$2" 2>/dev/null | sed -n '$s/.*% *//p') && [ -n "$a" ] && [ -n "$b" ] && echo "$a $b"
 }
-one_disk() { x=$(disk "$2" "$(dirname -- "$2")") && y=$(disk . .) && [ "$x" = "$y" ]; }
+one_disk() { folder_of "$2"; x=$(disk "$2" "$dir") && y=$(disk . .) && [ "$x" = "$y" ]; }
 if [ -d "$2" ] && [ ! -L "$2" ]; then
-  case "$(pwd -P)/" in "$(cd -P -- "$2" && pwd -P)"/*) echo "A folder can't be moved into itself." >&2; exit 74;; esac
+  to=$(pwd -P; echo .)
+  from=$(cd -P -- "$2" && pwd -P && echo .) || exit
+  case "${to%??}/" in "${from%??}"/*) echo "A folder can't be moved into itself." >&2; exit 74;; esac
 fi"#;
 
 /// Remembers which file or folder `$2` is, before it is copied.
 const WHICH: &str = r#"which_one() { stat -c %d:%i -- "$1" 2>/dev/null || stat -f %d:%i -- "$1"; }
-was=$(cd -P -- "$(dirname -- "$2")" && which_one "./${2##*/}") || exit"#;
+folder_of "$2"
+was=$(cd -P -- "$dir" && which_one "./${2##*/}") || exit"#;
 
 /// Deletes `$2` once it was copied, if it still is the one of [`WHICH`]. The
 /// copy may take long, and a link put in its path meanwhile would lead to a
 /// thing of the same name elsewhere. It looks and deletes in the one folder
 /// it went to, so nothing can come in between.
 const TAKE_AWAY: &str = r#"(
-  cd -P -- "$(dirname -- "$2")" && [ "$(which_one "./${2##*/}")" = "$was" ] && rm -rf -- "./${2##*/}"
+  folder_of "$2"
+  cd -P -- "$dir" && [ "$(which_one "./${2##*/}")" = "$was" ] && rm -rf -- "./${2##*/}"
 ) || { echo "$n was copied, but the old one is still there. It changed meanwhile, or can't be deleted." >&2; exit 74; }"#;
 
 /// `$1` is where the file goes. The input is the password line, the file's
@@ -114,20 +131,22 @@ const TAKE_AWAY: &str = r#"(
 /// becomes a setuid program. `install` takes the old file away and makes a new one with that
 /// owner and mode, so a link put there between the check and the write is
 /// never followed, and nothing is changed by its path afterwards.
-/// `$no_link` is [`NO_LINK`].
+/// `$no_link` is [`NO_LINK`], and `$folder_of` is [`FOLDER_OF`].
 const UPLOAD: &str = r#"IFS= read -r p
 IFS= read -r n
 t=$(mktemp "${TMPDIR:-/tmp}/somme.XXXXXXXX") || exit 70
 if ! cat > "$t"; then rm -f -- "$t"; exit 70; fi
 if [ $(( $(wc -c < "$t") )) -ne "$n" ]; then rm -f -- "$t"; echo "The upload stopped before the end." >&2; exit 71; fi
 s='set -- "$2" "$1"; '"$no_link"'
+'"$folder_of"'
 if [ -d "$1" ]; then echo "${1##*/} is a folder." >&2; exit 74; fi
 if [ -e "$1" ]; then
   o=$(stat -c "%u:%g" -- "$1" 2>/dev/null || stat -f "%u:%g" -- "$1" 2>/dev/null)
   m=$(stat -c "%a" -- "$1" 2>/dev/null || stat -f "%Lp" -- "$1" 2>/dev/null)
   m=$(printf "%o" $(( 0$m & 0777 )))
 else
-  o=$(stat -c "%u:%g" -- "$(dirname -- "$1")" 2>/dev/null || stat -f "%u:%g" -- "$(dirname -- "$1")" 2>/dev/null)
+  folder_of "$1"
+  o=$(stat -c "%u:%g" -- "$dir" 2>/dev/null || stat -f "%u:%g" -- "$dir" 2>/dev/null)
   m=$(printf "%o" $(( 0666 & ~$(umask) )))
 fi
 if [ -n "$o" ]; then install -o "${o%%:*}" -g "${o##*:}" -m "$m" -- "$2" "$1"; else install -m "$m" -- "$2" "$1"; fi'
@@ -213,7 +232,7 @@ pub async fn write_whole(conn: &Connection, path: &str, data: &[u8]) -> Result<b
 pub async fn change(conn: &Connection, change: RootChange<'_>, password: Option<&str>, progress: Option<Progress>) -> Result<(), GatewayError> {
     let out = match change {
         RootChange::Upload { local, remote } => {
-            let script = format!("no_link={}\n{UPLOAD}", quote(NO_LINK));
+            let script = upload_script();
             run_with(conn, &script, &[remote], password, Input::File(local, progress), 0).await?
         }
         other => {
@@ -248,25 +267,29 @@ pub async fn copy(conn: &Connection, from: &str, to: &str) -> Result<(), Gateway
     })
 }
 
+fn upload_script() -> String {
+    format!("no_link={}\nfolder_of={}\n{UPLOAD}", quote(NO_LINK), quote(FOLDER_OF))
+}
+
 /// What root runs for a change other than an upload, and its arguments.
 fn root_script(change: RootChange<'_>) -> (String, Vec<String>) {
     match change {
         RootChange::Rename { from, to } => (
-            format!("set -- \"$2\" \"$1\"\n{NOT_THERE}\n{IN_ITS_FOLDER}\n{ONE_DISK}\nif one_disk \"$1\" \"$2\"; then place \"$2\" \"./$n\"; exit; fi\n{WHICH}\n{COPY} || exit\n{TAKE_AWAY}"),
+            format!("set -- \"$2\" \"$1\"\n{NOT_THERE}\n{FOLDER_OF}\n{IN_ITS_FOLDER}\n{ONE_DISK}\nif one_disk \"$1\" \"$2\"; then place \"$2\" \"./$n\"; exit; fi\n{WHICH}\n{COPY} || exit\n{TAKE_AWAY}"),
             vec![from.to_owned(), to.to_owned()],
         ),
         RootChange::Copy { from, to } => (
             format!(
-                "set -- \"$2\" \"$1\"\n{NOT_THERE}\ncase \"$1/\" in \"$2\"/*) echo \"A folder can't be copied into itself.\" >&2; exit 74;; esac\n{IN_ITS_FOLDER}\n{COPY}"
+                "set -- \"$2\" \"$1\"\n{NOT_THERE}\ncase \"$1/\" in \"$2\"/*) echo \"A folder can't be copied into itself.\" >&2; exit 74;; esac\n{FOLDER_OF}\n{IN_ITS_FOLDER}\n{COPY}"
             ),
             vec![from.to_owned(), to.to_owned()],
         ),
         RootChange::Remove { path, is_dir } => (if is_dir { r#"rm -rf -- "$1""# } else { r#"rm -f -- "$1""# }.to_owned(), vec![path.to_owned()]),
-        RootChange::Mkdir { path } => (format!("mkdir -- \"$1\" || exit\n{OWN_LIKE_FOLDER}"), vec![path.to_owned()]),
+        RootChange::Mkdir { path } => (format!("mkdir -- \"$1\" || exit\n{FOLDER_OF}\n{OWN_LIKE_FOLDER}"), vec![path.to_owned()]),
         // install makes the file new, never through a link that turns up there.
         RootChange::Create { path } => (
             format!(
-                "{NOT_THERE}\no=$(stat -c '%u:%g' -- \"$(dirname -- \"$1\")\" 2>/dev/null || stat -f '%u:%g' -- \"$(dirname -- \"$1\")\" 2>/dev/null)\nm=$(printf '%o' $(( 0666 & ~$(umask) )))\nif [ -n \"$o\" ]; then install -o \"${{o%%:*}}\" -g \"${{o##*:}}\" -m \"$m\" -- /dev/null \"$1\"; else install -m \"$m\" -- /dev/null \"$1\"; fi"
+                "{NOT_THERE}\n{FOLDER_OF}\nfolder_of \"$1\"\no=$(stat -c '%u:%g' -- \"$dir\" 2>/dev/null || stat -f '%u:%g' -- \"$dir\" 2>/dev/null)\nm=$(printf '%o' $(( 0666 & ~$(umask) )))\nif [ -n \"$o\" ]; then install -o \"${{o%%:*}}\" -g \"${{o##*:}}\" -m \"$m\" -- /dev/null \"$1\"; else install -m \"$m\" -- /dev/null \"$1\"; fi"
             ),
             vec![path.to_owned()],
         ),
@@ -771,12 +794,45 @@ exec "$@"
     }
 
     #[test]
+    fn a_line_break_at_the_end_of_a_folders_name_is_a_part_of_it() {
+        // Beside it is a link with the name it has without the line break.
+        for far in [false, true] {
+            let server = Server::new();
+            if far {
+                server.shim("stat", "#!/bin/sh\n[ \"$2\" = %d ] && echo $$ && exit\nexec /usr/bin/stat \"$@\"\n");
+            }
+            let private = server.path("private");
+            std::fs::create_dir(&private).unwrap();
+            std::fs::write(format!("{private}/page"), "root's").unwrap();
+            for name in ["site", "other"] {
+                std::fs::create_dir(server.path(&format!("{name}\n"))).unwrap();
+                std::os::unix::fs::symlink(&private, server.path(name)).unwrap();
+            }
+            let (from, to) = (server.path("site\n/page"), server.path("other\n/moved"));
+            std::fs::write(&from, "mine").unwrap();
+            for change in [RootChange::Rename { from: &from, to: &to }, RootChange::Copy { from: &to, to: &from }] {
+                let out = server.change(change);
+                assert_eq!(out.status, Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+            }
+            assert_eq!(std::fs::read_to_string(&from).unwrap(), "mine");
+            assert_eq!(std::fs::read_to_string(&to).unwrap(), "mine");
+            assert_eq!(std::fs::read_to_string(format!("{private}/page")).unwrap(), "root's");
+            assert_eq!(std::fs::read_dir(&private).unwrap().count(), 1);
+            // Into itself is still told, with that name too.
+            let whole = server.path("site\n");
+            let out = server.change(RootChange::Rename { from: &whole, to: &format!("{whole}/inside") });
+            assert!(matches!(failure(&out), GatewayError::Session(reason) if reason.contains("into itself")), "{}", String::from_utf8_lossy(&out.stderr));
+            assert!(Path::new(&from).exists());
+        }
+    }
+
+    #[test]
     fn root_upload_replaces_whole_files_only() {
         let server = Server::new();
         let target = server.path("index.html");
         std::fs::write(&target, "old").unwrap();
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
-        let script = format!("no_link={}\n{UPLOAD}", quote(NO_LINK));
+        let script = upload_script();
 
         // The input is the password line, the size, then the file.
         let out = server.run_args(&script, &[&target], "", b"\n9\nnew file\n");
