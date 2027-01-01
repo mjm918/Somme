@@ -8,6 +8,10 @@ use somme_application::ports::{About, CloudAlert};
 
 use crate::state;
 
+/// Apple's push is not set up yet, so phones get no alerts. Until it is, the
+/// server is told nothing. The phone app has the same switch: `_ready` in
+/// `app/lib/phone/alerts.dart`.
+const READY: bool = false;
 /// Nobody touched this computer for this long: its user is elsewhere.
 const AWAY: Duration = Duration::from_secs(60);
 /// A question is left to whoever sits here for this long.
@@ -47,10 +51,10 @@ pub fn command_ended(took: Duration) {
     }
 }
 
-/// A phone has nobody to tell, a test tells nobody, and before Somme has
-/// started there is no account to tell of.
+/// Not while alerts are off. A phone has nobody to tell, a test tells nobody,
+/// and before Somme has started there is no account to tell of.
 fn tells() -> bool {
-    !somme_core::phone::PHONE && !state::test_mode() && state::app().is_ok()
+    READY && !somme_core::phone::PHONE && !state::test_mode() && state::app().is_ok()
 }
 
 async fn tell(about: About, took: Duration) {

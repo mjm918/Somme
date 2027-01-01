@@ -6813,7 +6813,7 @@ dependencies = [
 
 [[package]]
 name = "rust_lib_somme"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -7570,7 +7570,7 @@ checksum = "c4fdfe13e1c42e45f497416afb8dc4e783bf0e25b7be9077c1c77c5fb14cb998"
 
 [[package]]
 name = "somme-ai"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -7587,7 +7587,7 @@ dependencies = [
 
 [[package]]
 name = "somme-apart"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "core-foundation 0.10.1",
  "libc",
@@ -7597,7 +7597,7 @@ dependencies = [
 
 [[package]]
 name = "somme-application"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "dashmap 6.2.1",
@@ -7613,7 +7613,7 @@ dependencies = [
 
 [[package]]
 name = "somme-automation"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -7641,7 +7641,7 @@ dependencies = [
 
 [[package]]
 name = "somme-cloud"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -7669,7 +7669,7 @@ dependencies = [
 
 [[package]]
 name = "somme-computer"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "accessibility",
  "core-foundation 0.10.1",
@@ -7686,7 +7686,7 @@ dependencies = [
 
 [[package]]
 name = "somme-core"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -7744,7 +7744,7 @@ dependencies = [
 
 [[package]]
 name = "somme-domain"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -7754,7 +7754,7 @@ dependencies = [
 
 [[package]]
 name = "somme-elevate"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -7767,7 +7767,7 @@ dependencies = [
 
 [[package]]
 name = "somme-infrastructure"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "arc-swap",
  "argon2 0.5.3",
@@ -7811,7 +7811,7 @@ dependencies = [
 
 [[package]]
 name = "somme-keep"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "portable-pty",
@@ -7826,7 +7826,7 @@ dependencies = [
 
 [[package]]
 name = "somme-patch"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "tempfile",
