@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 
 import '../../src/rust/api/board.dart' as bd;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/pressable.dart';
 import 'board_items.dart';
 import 'board_model.dart';
@@ -412,7 +413,7 @@ class _AiBoxState extends State<AiBox> {
         children: [
           Row(
             children: [
-              Icon(LucideIcons300.sparkles, size: 15, color: t.accentText),
+              AppIcon(LucideIcons300.sparkles, size: 15, color: t.accentText),
               const SizedBox(width: 7),
               Text(widget.about.isEmpty ? 'Draw with AI' : 'Ask AI about ${_aboutWords(widget.about.length)}', style: t.bodyStrong),
               const Spacer(),
@@ -423,7 +424,7 @@ class _AiBoxState extends State<AiBox> {
                 onTap: widget.onClose,
                 builder: (context, s) => Padding(
                   padding: const EdgeInsets.all(4),
-                  child: Icon(LucideIcons300.x, size: 14, color: s.hovered ? t.tx : t.t2),
+                  child: AppIcon(LucideIcons300.x, size: 14, color: s.hovered ? t.tx : t.t2),
                 ),
               ),
             ],
@@ -462,7 +463,7 @@ class _AiBoxState extends State<AiBox> {
                     width: 28,
                     height: 28,
                     decoration: BoxDecoration(color: busy ? t.f2 : t.accent, borderRadius: rounded(7)),
-                    child: Icon(busy ? LucideIcons300.square : LucideIcons300.arrowUp, size: 15, color: busy ? t.tx : t.onAccent),
+                    child: AppIcon(busy ? LucideIcons300.square : LucideIcons300.arrowUp, size: 15, tint: busy, color: busy ? t.tx : t.onAccent),
                   ),
                 ),
               ],
@@ -504,7 +505,7 @@ class _AiBoxState extends State<AiBox> {
                       if (busy)
                         SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 1.6, color: t.accentText))
                       else
-                        Icon(run.error == null ? LucideIcons300.check : LucideIcons300.triangleAlert, size: 14, color: run.error == null ? t.ok : t.bad),
+                        AppIcon(run.error == null ? LucideIcons300.check : LucideIcons300.triangleAlert, size: 14, color: run.error == null ? t.ok : t.bad),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(

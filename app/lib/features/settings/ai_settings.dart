@@ -7,6 +7,7 @@ import '../../core/core.dart';
 import '../../platform/platform_info.dart' as os;
 import '../../src/rust/api/ai.dart' as ai;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/pick_menu.dart';
@@ -319,7 +320,7 @@ class _ProvidersState extends State<_Providers> {
                 padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
                 child: Row(
                   children: [
-                    Icon(p.ready ? LucideIcons300.circleCheck : LucideIcons300.circleDashed, size: 16, color: p.ready ? t.ok : t.t3),
+                    AppIcon(p.ready ? LucideIcons300.circleCheck : LucideIcons300.circleDashed, size: 16, color: p.ready ? t.ok : t.t3),
                     const SizedBox(width: 11),
                     Expanded(
                       child: Column(
@@ -1130,7 +1131,7 @@ class _ScreenAccessState extends State<_ScreenAccess> with WidgetsBindingObserve
         padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
         child: Row(
           children: [
-            Icon(_screen.ready ? LucideIcons300.circleCheck : LucideIcons300.circleAlert, size: 15, color: _screen.ready ? t.ok : t.warn),
+            AppIcon(_screen.ready ? LucideIcons300.circleCheck : LucideIcons300.circleAlert, size: 15, color: _screen.ready ? t.ok : t.warn),
             const SizedBox(width: 9),
             Expanded(child: Text(_screen.said, style: t.caption.copyWith(height: 1.4))),
             if (_screen.canAsk) ...[
@@ -1305,7 +1306,7 @@ class _SkillsState extends State<_Skills> {
             padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
             child: Row(
               children: [
-                Icon(LucideIcons300.bookOpen, size: 15, color: t.t2),
+                AppIcon(LucideIcons300.bookOpen, size: 15, color: t.t2),
                 const SizedBox(width: 11),
                 Expanded(
                   child: Column(

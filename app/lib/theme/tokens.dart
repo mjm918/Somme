@@ -6,6 +6,7 @@ import 'package:flutter/physics.dart';
 
 import '../platform/platform_info.dart' as os;
 import 'app_themes.dart';
+import 'dress.dart';
 
 /// Design tokens. One look on every system: a soft window ground, glass
 /// panels, the system font and one accent. Every value comes from the app
@@ -49,6 +50,9 @@ class Tokens extends ThemeExtension<Tokens> {
   });
 
   final AppTheme theme;
+
+  /// What the look says beside its colors: icons, side panel, stickers.
+  Dress get dress => theme.dress;
   final bool dark;
   final Color accent;
 
@@ -96,7 +100,7 @@ class Tokens extends ThemeExtension<Tokens> {
     // A look's text is made readable where the look is made. This is the
     // last guard, for a file changed by hand: no look may hide the app.
     final fg = isLook ? readable(theme.foreground, ink, ink, [bg, theme.surface]) : theme.foreground;
-    final onAccent = !isLook || contrast(theme.onPrimary, theme.primary) >= 4.5
+    final onAccent = !isLook || contrast(theme.onPrimary, theme.primary) >= 4
         ? theme.onPrimary
         : (contrast(Colors.white, theme.primary) >= contrast(Colors.black, theme.primary) ? Colors.white : Colors.black);
     Color a(Color c, double alpha) => c.withValues(alpha: alpha);
@@ -123,10 +127,18 @@ class Tokens extends ThemeExtension<Tokens> {
       f4: a(fg, dark ? .19 : .145),
       line: a(fg, dark ? .085 : .09),
       line2: a(fg, dark ? .15 : .15),
-      window: dark
+      window: switch (theme.dress.ground.colors) {
+        [final one] => [one, one, one],
+        [final one, final two] => [one, Color.lerp(one, two, .5)!, two],
+        [final one, final two, final three] => [one, two, three],
+        _ => dark
           ? [Color.lerp(bg, Colors.black, .22)!, Color.lerp(bg, theme.surface, .55)!, Color.lerp(theme.surface, theme.raised, .55)!]
           : [Color.lerp(bg, Colors.white, .6)!, Color.lerp(bg, theme.surface, .7)!, Color.lerp(theme.surface, theme.raised, .9)!],
-      windowBase: Color.lerp(bg, theme.surface, .5)!,
+      },
+      windowBase: switch (theme.dress.ground.colors) {
+        [] => Color.lerp(bg, theme.surface, .5)!,
+        final own => own[own.length ~/ 2],
+      },
       glass: glassOf(
         dark ? a(Color.lerp(fg, Colors.white, .5)!, .052) : a(Colors.white, .62),
         dark ? Color.lerp(theme.surface, theme.raised, .35)! : Color.lerp(theme.surface, Colors.white, .5)!,
@@ -227,6 +239,7 @@ class Tokens extends ThemeExtension<Tokens> {
   );
 
   static Tokens of(BuildContext context) => Theme.of(context).extension<Tokens>()!;
+  static Tokens? maybeOf(BuildContext context) => Theme.of(context).extension<Tokens>();
 
   double _s(double size) => size * uiScale;
 

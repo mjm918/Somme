@@ -9,6 +9,7 @@ import '../../platform/platform_info.dart' as os;
 import '../../src/rust/api/notes.dart' as rs;
 import '../../src/rust/api/terminal.dart' as term;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/menu.dart';
 import '../library/common.dart';
@@ -213,7 +214,7 @@ class _Chip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(LucideIcons300.server, size: 12, color: t.t2),
+          AppIcon(LucideIcons300.server, size: 12, color: t.t2),
           const SizedBox(width: 6),
           Text(label, style: t.small.copyWith(color: t.tx)),
           WIconButton(icon: LucideIcons300.x, label: 'Remove $label', size: 24, iconSize: 11, onTap: onRemove),

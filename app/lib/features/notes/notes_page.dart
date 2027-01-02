@@ -5,6 +5,7 @@ import '../../core/core.dart';
 import '../../shell/app_shell.dart' show EmptyState, PageHeader, confirm, sideList;
 import '../../src/rust/api/notes.dart' as rs;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/menu.dart';
 import '../../widgets/motion.dart';
@@ -313,7 +314,7 @@ class _Place extends StatelessWidget {
           decoration: BoxDecoration(color: on ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: rounded(8)),
           child: Row(
             children: [
-              Icon(view.icon, size: 16, color: on ? t.tx : t.t2),
+              AppIcon(view.icon, size: 16, color: on ? t.tx : t.t2),
               const SizedBox(width: 9),
               Expanded(
                 child: Text(view.label, style: t.body.copyWith(fontWeight: on ? FontWeight.w500 : FontWeight.w400)),

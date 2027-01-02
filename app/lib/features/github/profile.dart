@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/core.dart';
 import '../../src/rust/api/github.dart' as gh;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/menu.dart';
 import '../../widgets/picture.dart';
@@ -248,7 +249,7 @@ class _ProfileViewState extends State<ProfileView> {
         radius: 5,
         builder: (context, s) => Row(
           children: [
-            Icon(icon, size: 13, color: t.t3),
+            AppIcon(icon, size: 13, color: t.t3),
             const SizedBox(width: 8),
             Flexible(
               child: Text(
@@ -280,7 +281,7 @@ class _ProfileViewState extends State<ProfileView> {
         const SizedBox(height: 12),
         Row(
           children: [
-            Icon(LucideIcons300.users, size: 13, color: t.t3),
+            AppIcon(LucideIcons300.users, size: 13, color: t.t3),
             const SizedBox(width: 8),
             Text.rich(
               TextSpan(

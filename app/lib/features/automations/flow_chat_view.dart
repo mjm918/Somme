@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 
 import '../../core/core.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/markdown_text.dart';
 import '../../widgets/motion.dart';
@@ -201,7 +202,7 @@ class _SendButton extends StatelessWidget {
               color: filled ? (s.hovered ? Color.alphaBlend(Colors.white.withValues(alpha: .1), t.accent) : t.accent) : (s.hovered ? t.f3 : t.f2),
               borderRadius: rounded(10),
             ),
-            child: Icon(icon, size: filled ? 16 : 12, color: filled ? t.onAccent : t.tx),
+            child: AppIcon(icon, size: filled ? 16 : 12, tint: !filled, color: filled ? t.onAccent : t.tx),
           ),
         ),
       ),
@@ -221,13 +222,13 @@ class _Intro extends StatelessWidget {
       children: [
         Row(
           children: [
-            Icon(LucideIcons300.wandSparkles, size: 16, color: t.t2),
+            AppIcon(LucideIcons300.wandSparkles, size: 16, color: t.t2),
             const SizedBox(width: 8),
             Expanded(child: Text('Get it done by chatting', style: t.bodyStrong)),
           ],
         ),
         const SizedBox(height: 8),
-        Text('Say what you want done, like “free up space on this Mac” or “find out why web-1 is slow”.', style: t.small),
+        Text('Say what you want done, like “free up space on this computer” or “find out why web-1 is slow”.', style: t.small),
         const SizedBox(height: 8),
         Text(
           'The assistant looks around, asks before it changes anything, and checks its work. What it deletes or changes can be put back. When you want it to happen again, it makes the automation here.',
@@ -274,7 +275,7 @@ class _Line extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 2),
-          child: Icon(icon, size: 12, color: color ?? t.t3),
+          child: AppIcon(icon, size: 12, color: color ?? t.t3),
         ),
         const SizedBox(width: 6),
         Expanded(
@@ -367,7 +368,7 @@ class _Quiet extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 12, color: s.hovered ? t.tx : t.t2),
+              AppIcon(icon, size: 12, color: s.hovered ? t.tx : t.t2),
               if (label case final words?) ...[const SizedBox(width: 5), Text(words, style: t.caption.copyWith(color: s.hovered ? t.tx : t.t2, height: 1.2))],
             ],
           ),
@@ -400,7 +401,7 @@ class _TurnView extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                Icon(LucideIcons300.file, size: 12, color: t.t3),
+                AppIcon(LucideIcons300.file, size: 12, color: t.t3),
                 const SizedBox(width: 5),
                 Flexible(
                   child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.caption),
@@ -442,7 +443,7 @@ class _TurnView extends StatelessWidget {
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Icon(LucideIcons300.circleAlert, size: 14, color: t.t2),
+                    child: AppIcon(LucideIcons300.circleAlert, size: 14, color: t.t2),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -547,7 +548,7 @@ class _ItemView extends StatelessWidget {
                     if (result == null)
                       const Busy(size: 11)
                     else
-                      Icon(run.failed ? LucideIcons300.circleX : LucideIcons300.terminal, size: 12, color: run.failed ? t.bad : t.t3),
+                      AppIcon(run.failed ? LucideIcons300.circleX : LucideIcons300.terminal, size: 12, color: run.failed ? t.bad : t.t3),
                     const SizedBox(width: 7),
                     Expanded(
                       child: Text(
@@ -562,7 +563,7 @@ class _ItemView extends StatelessWidget {
                       turns: run.open ? .25 : 0,
                       duration: Motion.fast,
                       curve: Motion.smooth,
-                      child: Icon(LucideIcons300.chevronRight, size: 12, color: t.t3),
+                      child: AppIcon(LucideIcons300.chevronRight, size: 12, color: t.t3),
                     ),
                   ],
                 ),
@@ -586,7 +587,7 @@ class _ItemView extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(LucideIcons300.shieldQuestionMark, size: 14, color: t.t2),
+                AppIcon(LucideIcons300.shieldQuestionMark, size: 14, color: t.t2),
                 const SizedBox(width: 7),
                 Expanded(child: Text(ask.title, style: t.label)),
               ],
@@ -622,7 +623,7 @@ class _ItemView extends StatelessWidget {
               children: [
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Icon(LucideIcons300.shieldAlert, size: 14, color: t.warn),
+                  child: AppIcon(LucideIcons300.shieldAlert, size: 14, color: t.warn),
                 ),
                 const SizedBox(width: 7),
                 Expanded(
@@ -659,7 +660,7 @@ class _ItemView extends StatelessWidget {
               children: [
                 Padding(
                   padding: const EdgeInsets.only(top: 3),
-                  child: Icon(LucideIcons300.messageCircleQuestionMark, size: 14, color: t.t2),
+                  child: AppIcon(LucideIcons300.messageCircleQuestionMark, size: 14, color: t.t2),
                 ),
                 const SizedBox(width: 7),
                 Expanded(child: Text(ask.text, style: t.body)),
@@ -696,7 +697,7 @@ class _ItemView extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(LucideIcons300.listTodo, size: 12, color: t.t3),
+                AppIcon(LucideIcons300.listTodo, size: 12, color: t.t3),
                 const SizedBox(width: 6),
                 Text('To-do · $done of ${todos.length} done', style: t.caption),
               ],
@@ -707,7 +708,7 @@ class _ItemView extends StatelessWidget {
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Icon(
+                    child: AppIcon(
                       switch (todo.state) {
                         'doing' => LucideIcons300.circleDot,
                         'done' => LucideIcons300.circleCheck,

@@ -6,6 +6,7 @@ import '../../core/core.dart';
 import '../../shell/app_shell.dart';
 import '../../src/rust/api/data.dart' as data;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/host_icon.dart';
 import '../../widgets/menu.dart';
@@ -257,7 +258,7 @@ class _HostPickerState extends State<_HostPicker> {
           height: 30,
           radius: 8,
           padding: const EdgeInsets.only(left: 9, right: 6),
-          leading: Icon(LucideIcons300.search, size: 14, color: t.t2),
+          leading: AppIcon(LucideIcons300.search, size: 14, color: t.t2),
         ),
         const SizedBox(height: 10),
         if (hosts.isEmpty)
@@ -328,7 +329,7 @@ class _PickRow extends StatelessWidget {
                 borderRadius: rounded(4.5),
                 border: Border.all(color: on ? t.accent : t.line2, width: on ? 0 : 1),
               ),
-              child: on ? Icon(LucideIcons300.check, size: 12, color: t.onAccent) : null,
+              child: on ? AppIcon(LucideIcons300.check, size: 12, tint: false, color: t.onAccent) : null,
             ),
             const SizedBox(width: 10),
             HostGlyph(host, size: 14),

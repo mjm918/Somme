@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 
 import '../src/rust/api/data.dart' as data;
 import '../theme/tokens.dart';
+import 'app_icon.dart';
 
 /// `#RRGGBB` to a color. Null when it is not one.
 Color? parseHex(String? text) {
@@ -46,8 +47,8 @@ class HostGlyph extends StatelessWidget {
     final system = host.system;
     final own = color ?? parseHex(host.color);
     // An FTP server: a folder that goes both ways, not a machine to log in to.
-    if (host.isFtp) return Icon(LucideIcons300.folderSync, size: size, color: own ?? plain ?? t.t2);
-    if (system == null) return Icon(LucideIcons300.server, size: size, color: own ?? plain ?? t.t2);
+    if (host.isFtp) return AppIcon(LucideIcons300.folderSync, size: size, color: own ?? plain ?? t.t2);
+    if (system == null) return AppIcon(LucideIcons300.server, size: size, color: own ?? plain ?? t.t2);
     final brand = host.systemColor;
     final tint = own ?? (brand == null ? (plain ?? t.tx) : Color(0xFF000000 | brand));
     return SvgPicture.asset('assets/os/$system.svg', width: size, height: size, colorFilter: ColorFilter.mode(tint, BlendMode.srcIn));

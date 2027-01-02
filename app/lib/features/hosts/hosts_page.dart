@@ -6,6 +6,7 @@ import '../../core/core.dart';
 import '../../shell/app_shell.dart';
 import '../../src/rust/api/data.dart' as data;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/host_icon.dart';
 import '../../widgets/menu.dart';
@@ -404,7 +405,7 @@ class _Filters extends StatelessWidget {
         children: [
           _Chip(label: 'All hosts', on: chain.isEmpty && tag == null, onTap: () => onGroup(null)),
           for (final (i, g) in chain.indexed) ...[
-            Icon(LucideIcons300.chevronRight, size: 13, color: t.t3),
+            AppIcon(LucideIcons300.chevronRight, size: 13, color: t.t3),
             _Chip(label: g.name, on: i == chain.length - 1 && tag == null, onTap: () => onGroup(g.id)),
           ],
           if (tags.isNotEmpty)
@@ -452,7 +453,7 @@ class _Chip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (icon != null) ...[Icon(icon, size: 12, color: color), const SizedBox(width: 5)],
+              if (icon != null) ...[AppIcon(icon, size: 12, color: color), const SizedBox(width: 5)],
               Text(label, style: t.small.copyWith(color: color, height: 1.2)),
             ],
           ),

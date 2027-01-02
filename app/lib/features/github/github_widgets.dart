@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 import '../../platform/platform_info.dart' as os;
 import '../../src/rust/api/github.dart' as gh;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/surfaces.dart';
 import '../git/graph.dart' show ago;
@@ -92,7 +93,7 @@ class StateMark extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: color),
+          AppIcon(icon, size: 13, color: color),
           const SizedBox(width: 5),
           Text(word, style: t.label.copyWith(color: color)),
         ],
@@ -161,7 +162,7 @@ class GhAvatar extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(color: t.f2, shape: BoxShape.circle),
       alignment: Alignment.center,
-      child: Icon(LucideIcons300.user, size: size * .58, color: t.t3),
+      child: AppIcon(LucideIcons300.user, size: size * .58, color: t.t3),
     );
     final from = url;
     if (from == null || from.isEmpty) return blank;
@@ -191,7 +192,7 @@ class ErrorLine extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 2),
-          child: Icon(LucideIcons300.circleAlert, size: 13, color: t.bad),
+          child: AppIcon(LucideIcons300.circleAlert, size: 13, color: t.bad),
         ),
         const SizedBox(width: 6),
         Expanded(

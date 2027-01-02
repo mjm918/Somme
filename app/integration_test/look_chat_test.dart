@@ -16,6 +16,7 @@ import 'package:somme/main.dart';
 import 'package:somme/src/rust/api/ai.dart' as ai;
 import 'package:somme/src/rust/api/looks.dart' as looks;
 import 'package:somme/src/rust/api/terminal.dart' as rs;
+import 'package:somme/theme/dress.dart';
 import 'package:somme/theme/tokens.dart';
 import 'package:somme/widgets/controls.dart';
 import 'package:somme/widgets/surfaces.dart';
@@ -74,7 +75,7 @@ void main() {
     await waitUntil(tester, () => lookChat.model == 'tiny-2', seconds: 20, why: 'the look chat to find the model');
     await settle(tester, 300);
     expect(find.text('Say how Somme should look'), findsOneWidget);
-    expect(find.text('tiny-2 gets this look and your words. Nothing else.'), findsOneWidget);
+    expect(find.text('tiny-2 gets this look, the names of stickers and your pictures, and your words. Nothing else.'), findsOneWidget);
     await shot(tester, 'look-1-chat-open');
 
     // A new look: warm colors, softer corners, more glass, bigger text. Its
@@ -97,7 +98,13 @@ void main() {
         'corners': 160,
         'glass': 80,
         'textSize': 15,
-        'layout': {'tabs': 'top'},
+        'layout': {'toolbar': 'bottom'},
+        'sidebar': {'place': 'right', 'picked': 'accent'},
+        'icons': {'style': 'filled', 'color': '#e8c9a0'},
+        'stickers': [
+          {'sticker': 'kitty', 'x': 100, 'y': 100, 'size': 110, 'move': 'float'},
+          {'sticker': 'no-such-sticker', 'x': 0, 'y': 0},
+        ],
       },
     });
     fake.answers.add(paper);
@@ -112,12 +119,21 @@ void main() {
     expect(Shape.corner, greaterThan(1));
     expect(core.settings.uiFontSize, 15);
     expect(core.look.theme!.background, 0x16120f);
+    // So do the side panel, the icons and the stickers there really are.
+    expect(tokens().dress.sidebar.place, Place.right);
+    expect(tester.getCenter(rail('Terminals')).dx, greaterThan(tester.getSize(find.byType(WindowGround).first).width - 60));
+    expect(tokens().dress.iconStyle, IconStyle.filled);
+    expect(tokens().dress.stickers.map((spot) => spot.name), ['kitty']);
     // Faint text was made readable, and the chat says so.
     expect(contrast(tokens().tx, const Color(0xFF1A1612)), greaterThanOrEqualTo(4.5));
     expect(find.textContaining('too faint to read'), findsOneWidget);
-    // What changed is listed.
-    for (final what in ['Name', 'Colors', 'Accent', 'Terminal', 'Glass', 'Corners', 'Text size']) {
-      expect(find.descendant(of: find.byKey(const ValueKey('look-chat')), matching: find.text(what)), findsOneWidget, reason: what);
+    // What changed is listed. One more “Stickers” is the panel's other page.
+    for (final what in ['Name', 'Colors', 'Accent', 'Terminal', 'Glass', 'Corners', 'Text size', 'Side panel', 'Icons', 'Stickers']) {
+      expect(
+        find.descendant(of: find.byKey(const ValueKey('look-chat')), matching: find.text(what)),
+        what == 'Stickers' ? findsNWidgets(2) : findsOneWidget,
+        reason: what,
+      );
     }
     // Nothing is saved yet.
     expect(core.settings.looks, isEmpty);
@@ -131,6 +147,7 @@ void main() {
     expect(sent, contains('What I want: Warm and calm, like paper at night'));
     expect(sent, contains('"accent":"#0a6cf0"'), reason: 'the look in use went along');
     expect(sent, contains('"textSize":14'));
+    expect(sent, contains('bubble-tea'), reason: 'the stickers there are went along by name');
     expect(sent, isNot(contains('PRIVATE-OUTPUT-9917')));
     expect(sent, isNot(contains(dir.path)));
     expect(sent, isNot(contains(Platform.environment['USER'] ?? 'no-user-name')));
@@ -141,9 +158,50 @@ void main() {
     expect(bar, findsNothing);
     expect(tokens().theme.name, 'Somme Dark');
     expect(Shape.corner, 1);
+    expect(tokens().dress.sidebar.place, Place.left);
+    expect(tokens().dress.stickers, isEmpty);
     expect(core.settings.uiFontSize, 14);
     expect(core.look.theme!.background, 0x1e1f22);
     expect(core.settings.looks, isEmpty);
+
+    // What is done by hand while the model thinks is not lost.
+    final slow = FakeHold(
+      jsonEncode({
+        'say': 'A green accent.',
+        'look': {
+          'colors': {'accent': '#2f9e5f'},
+        },
+      }),
+    );
+    fake.answers.add(slow);
+    await say('Make the accent green');
+    await waitUntil(tester, () => lookChat.busy, why: 'the model to think');
+    addSticker('kitty');
+    await settle(tester, 300);
+    slow.go();
+    await waitFor(tester, find.text('A green accent.'));
+    await settle(tester, 600);
+    expect(tokens().accent, const Color(0xFF2F9E5F));
+    expect(tokens().dress.stickers.map((spot) => spot.name), ['kitty']);
+
+    // Go Back while it thinks: its answer does not bring the look back.
+    final late = FakeHold(
+      jsonEncode({
+        'say': 'A red accent.',
+        'look': {
+          'colors': {'accent': '#b03030'},
+        },
+      }),
+    );
+    fake.answers.add(late);
+    await say('Now make it red');
+    await waitUntil(tester, () => lookChat.busy, why: 'the model to think');
+    await tester.tap(find.widgetWithText(WButton, 'Go Back'));
+    late.go();
+    await settle(tester, 1200);
+    expect(bar, findsNothing);
+    expect(tokens().theme.name, 'Somme Dark');
+    expect(tokens().dress.stickers, isEmpty);
 
     // Asked again, and kept this time.
     fake.answers.add(paper);
@@ -163,9 +221,9 @@ void main() {
     expect(core.look.theme!.background, 0x16120f, reason: 'terminals find the kept look by its name');
 
     // Something a look can't do: the model says so, and nothing is on trial.
-    fake.answers.add(jsonEncode({'say': "A look can't move the tabs."}));
-    await say('Put the tabs on top');
-    await waitFor(tester, find.text("A look can't move the tabs."));
+    fake.answers.add(jsonEncode({'say': "A look can't add a button."}));
+    await say('Add a button for lunch');
+    await waitFor(tester, find.text("A look can't add a button."));
     expect(bar, findsNothing);
     // The kept look went along this time, under its own name.
     final third = (fake.chats.last['messages'] as List).map((m) => '${(m as Map)['content']}').join('\n');

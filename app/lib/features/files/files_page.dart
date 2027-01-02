@@ -16,6 +16,7 @@ import '../../src/rust/api/editor.dart' as ed;
 import '../../src/rust/api/files.dart' as fs;
 import '../../src/rust/api/terminal.dart' as rs;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/host_icon.dart';
 import '../../widgets/menu.dart';
@@ -597,7 +598,7 @@ class _PaneViewState extends State<_PaneView> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
+                        AppIcon(
                           pane.isLocal
                               ? LucideIcons300.laptop
                               : (pane.state == PaneState.picker
@@ -612,7 +613,7 @@ class _PaneViewState extends State<_PaneView> {
                           child: Text(title, style: t.label, maxLines: 1, overflow: TextOverflow.ellipsis),
                         ),
                         const SizedBox(width: 5),
-                        Icon(LucideIcons300.chevronsUpDown, size: 12, color: t.t3),
+                        AppIcon(LucideIcons300.chevronsUpDown, size: 12, color: t.t3),
                       ],
                     ),
                   ),
@@ -842,7 +843,7 @@ class _ColumnTitles extends StatelessWidget {
                   duration: Motion.fast,
                   curve: Motion.smooth,
                   turns: pane.ascending ? 0 : .5,
-                  child: Icon(LucideIcons300.chevronUp, size: 11, color: t.t3),
+                  child: AppIcon(LucideIcons300.chevronUp, size: 11, color: t.t3),
                 ),
               ),
             ],
@@ -944,7 +945,7 @@ class _FileRowState extends State<_FileRow> {
           ),
           child: Row(
             children: [
-              Icon(iconFor(e), size: 15, color: e.isDir ? t.accentText : t.t2),
+              AppIcon(iconFor(e), size: 15, color: e.isDir ? t.accentText : t.t2),
               const SizedBox(width: 8),
               Expanded(
                 child: Row(
@@ -1005,7 +1006,7 @@ class _DragChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(count > 1 ? LucideIcons300.files : iconFor(entry), size: 14, color: t.t2),
+              AppIcon(count > 1 ? LucideIcons300.files : iconFor(entry), size: 14, color: t.t2),
               const SizedBox(width: 7),
               Text(count > 1 ? '$count items' : entry.name, style: t.label),
             ],
@@ -1059,7 +1060,8 @@ class _TreeViewState extends State<_TreeView> {
     final rows = <(String, String, int)>[];
     void add(String path, String name, int depth) {
       rows.add((path, name, depth));
-      if (!tree.expanded.contains(path) || rows.length > 5000) return;
+      // In a very long tree only the way to the open folder still opens.
+      if (!tree.expanded.contains(path) || (rows.length > 5000 && !tree.way.contains(path))) return;
       for (final e in tree.shown(path)) {
         add(e.path, e.name, depth + 1);
       }
@@ -1125,12 +1127,12 @@ class _TreeViewState extends State<_TreeView> {
                                 duration: Motion.fast,
                                 curve: Motion.smooth,
                                 turns: open ? .25 : 0,
-                                child: Icon(LucideIcons300.chevronRight, size: 12, color: t.t3),
+                                child: AppIcon(LucideIcons300.chevronRight, size: 12, color: t.t3),
                               ),
                             ),
                     ),
                     const SizedBox(width: 2),
-                    Icon(open && !empty ? LucideIcons300.folderOpen : LucideIcons300.folder, size: 14, color: t.accentText),
+                    AppIcon(open && !empty ? LucideIcons300.folderOpen : LucideIcons300.folder, size: 14, color: t.accentText),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -1193,7 +1195,7 @@ class _PickerState extends State<_Picker> {
             hint: 'Search hosts',
             height: 30,
             radius: 8,
-            leading: Icon(LucideIcons300.search, size: 14, color: t.t3),
+            leading: AppIcon(LucideIcons300.search, size: 14, color: t.t3),
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 8),
@@ -1255,7 +1257,7 @@ class _PlaceRow extends StatelessWidget {
               duration: Motion.fast,
               curve: Motion.smooth,
               opacity: s.hovered ? 1 : 0,
-              child: Icon(LucideIcons300.chevronRight, size: 14, color: t.t3),
+              child: AppIcon(LucideIcons300.chevronRight, size: 14, color: t.t3),
             ),
           ],
         ),
@@ -1469,7 +1471,7 @@ class _TransferRowState extends State<_TransferRow> {
             padding: const EdgeInsets.fromLTRB(12, 0, 8, 0),
             child: Row(
               children: [
-                Tooltip(message: tip, child: Icon(icon, size: 13, color: t.t2)),
+                Tooltip(message: tip, child: AppIcon(icon, size: 13, color: t.t2)),
                 const SizedBox(width: 8),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 260),

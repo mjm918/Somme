@@ -21,6 +21,7 @@ import '../src/rust/api/editor.dart' as ed;
 import '../src/rust/api/search.dart' as sr;
 import '../src/rust/api/terminal.dart' as rs;
 import '../theme/tokens.dart';
+import '../widgets/app_icon.dart';
 import '../widgets/host_icon.dart';
 import '../widgets/motion.dart';
 import '../widgets/pressable.dart';
@@ -722,7 +723,7 @@ class _PaletteState extends State<_Palette> {
                         child: Row(
                           children: [
                             const SizedBox(width: 15),
-                            Icon(
+                            AppIcon(
                               switch (_mode) {
                                 null => LucideIcons300.search,
                                 sr.FindKind.names => LucideIcons300.folderSearch,
@@ -863,7 +864,7 @@ class _ScopeChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 12, color: on ? t.accentText : t.t3),
+            AppIcon(icon, size: 12, color: on ? t.accentText : t.t3),
             const SizedBox(width: 6),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 220),
@@ -911,7 +912,7 @@ class _EntryRow extends StatelessWidget {
                 width: 20,
                 child: Center(
                   child: host == null
-                      ? Icon(entry.icon, size: 15, color: on ? t.accentText : t.t2)
+                      ? AppIcon(entry.icon, size: 15, color: on ? t.accentText : t.t2)
                       : HostGlyph(host, size: 15, plain: on ? t.accentText : t.t2),
                 ),
               ),

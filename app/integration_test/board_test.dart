@@ -423,6 +423,27 @@ void main() {
     await settle(tester, 700);
     expect(find.textContaining('1 / 1'), findsOneWidget);
     await shot(tester, 'b8-present');
+    // Up close with a key, moved with a drag, whole again with a click.
+    await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+    await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+    await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+    await settle(tester, 700);
+    expect(find.textContaining('Click for the whole slide'), findsOneWidget);
+    final hand = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await hand.addPointer(location: tester.getCenter(find.byType(Present)));
+    await hand.down(tester.getCenter(find.byType(Present)));
+    for (var i = 0; i < 6; i++) {
+      await hand.moveBy(const Offset(-20, -10));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await hand.up();
+    await hand.removePointer();
+    await settle(tester, 700);
+    expect(find.byType(Present), findsOneWidget);
+    await shot(tester, 'b8-present-near');
+    await tester.tapAt(tester.getCenter(find.byType(Present)));
+    await settle(tester, 700);
+    expect(find.textContaining('Pinch'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester, 600);
     expect(find.byType(Present), findsNothing);

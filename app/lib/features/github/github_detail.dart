@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/core.dart';
 import '../../src/rust/api/github.dart' as gh;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/menu.dart';
 import '../../widgets/pressable.dart';
@@ -344,7 +345,7 @@ class _GitHubDetailViewState extends State<GitHubDetailView> {
             width: 24,
             height: 24,
             decoration: BoxDecoration(color: color.withValues(alpha: .16), shape: BoxShape.circle),
-            child: Icon(icon, size: 13, color: color),
+            child: AppIcon(icon, size: 13, color: color),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -458,7 +459,7 @@ class _GitHubDetailViewState extends State<GitHubDetailView> {
           Builder(
             builder: (context) => WButton(
               label: 'How to merge',
-              trailing: Icon(LucideIcons300.chevronDown, size: 12, color: t.t2),
+              trailing: AppIcon(LucideIcons300.chevronDown, size: 12, color: t.t2),
               onTap: () => showPopMenuBelow(
                 context,
                 width: 220,
@@ -484,7 +485,7 @@ class _GitHubDetailViewState extends State<GitHubDetailView> {
     if (detail.locked && !opened.info.canPush) {
       return Row(
         children: [
-          Icon(LucideIcons300.lock, size: 13, color: t.t3),
+          AppIcon(LucideIcons300.lock, size: 13, color: t.t3),
           const SizedBox(width: 7),
           Text('This conversation has been locked.', style: t.small),
         ],
@@ -500,7 +501,7 @@ class _GitHubDetailViewState extends State<GitHubDetailView> {
         Builder(
           builder: (context) => WButton(
             label: 'Review',
-            trailing: Icon(LucideIcons300.chevronDown, size: 12, color: t.t2),
+            trailing: AppIcon(LucideIcons300.chevronDown, size: 12, color: t.t2),
             onTap: busy
                 ? null
                 : () => showPopMenuBelow(
@@ -527,7 +528,7 @@ class _GitHubDetailViewState extends State<GitHubDetailView> {
           Builder(
             builder: (context) => WButton(
               label: typed ? 'Close with comment' : 'Close issue',
-              trailing: Icon(LucideIcons300.chevronDown, size: 12, color: t.t2),
+              trailing: AppIcon(LucideIcons300.chevronDown, size: 12, color: t.t2),
               onTap: busy
                   ? null
                   : () => showPopMenuBelow(
@@ -647,7 +648,7 @@ class _GitHubDetailViewState extends State<GitHubDetailView> {
                 decoration: BoxDecoration(color: s.hovered && url != null ? t.f1 : t.f1.withValues(alpha: 0), borderRadius: rounded(8)),
                 child: Row(
                   children: [
-                    Icon(icon, size: 14, color: color),
+                    AppIcon(icon, size: 14, color: color),
                     const SizedBox(width: 9),
                     Flexible(
                       child: Text(check.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.body.copyWith(height: 1.3)),
@@ -782,7 +783,7 @@ class _EventIcon extends StatelessWidget {
       width: 22,
       height: 22,
       decoration: BoxDecoration(color: color?.withValues(alpha: .18) ?? t.f2, shape: BoxShape.circle),
-      child: Icon(icon, size: 12, color: color ?? t.t2),
+      child: AppIcon(icon, size: 12, color: color ?? t.t2),
     );
   }
 }
@@ -1075,7 +1076,7 @@ class _LabelRow extends StatelessWidget {
                 style: TextStyle(fontSize: 13 * t.uiScale, height: 1.2, color: s.hovered ? t.onAccent : t.tx),
               ),
             ),
-            if (checked) Icon(Icons.check_rounded, size: 14, color: s.hovered ? t.onAccent : t.accentText),
+            if (checked) AppIcon(Icons.check_rounded, size: 14, tint: false, color: s.hovered ? t.onAccent : t.accentText),
           ],
         ),
       ),

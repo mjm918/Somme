@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Directory, Platform;
+import 'dart:math' as math;
 import 'dart:ui' show AppExitType;
 
 import 'package:flutter/gestures.dart';
@@ -48,7 +49,9 @@ import '../features/update/update.dart';
 import '../features/vault/vault_screen.dart';
 import '../platform/platform_info.dart' as os;
 import '../src/rust/api/terminal.dart' as rs;
+import '../theme/dress.dart';
 import '../theme/tokens.dart';
+import '../widgets/app_icon.dart';
 import '../widgets/filled_icons.dart';
 import '../widgets/controls.dart';
 import '../widgets/host_icon.dart';
@@ -97,6 +100,7 @@ class AppShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final work = core.work;
+    final dress = context.tk.dress;
     return CallbackShortcuts(
       bindings: {
         os.appShortcut(LogicalKeyboardKey.keyT): work.openLocal,
@@ -145,92 +149,103 @@ class AppShell extends StatelessWidget {
         },
       },
       child: _ShellFocus(
-        child: Row(
+        child: CustomMultiChildLayout(
+          delegate: _ShellLayout(bar: dress.sidebar, top: _barHeight),
           children: [
-            const _Sidebar(),
-            Expanded(
-              child: Column(
-                children: [
-                  const _TabStrip(),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(0, 0, 8, 8),
-                      child: ListenableBuilder(
-                        listenable: work,
-                        builder: (context, _) => Row(
-                          children: [
-                            const _TabList(),
-                            const _PageList(),
-                            ListenableBuilder(
-                              listenable: Listenable.merge([fullScreen, sideList, pageBar]),
-                              builder: (context, _) {
-                                final bar = barLayout(fullScreen.value);
-                                return AnimatedContainer(
-                                  duration: Motion.medium,
-                                  curve: Motion.smooth,
-                                  width: work.active == null && bar.list == 0 ? bar.title - 4 : 0,
-                                );
-                              },
+            LayoutId(id: _Part.rail, child: const _Sidebar()),
+            LayoutId(id: _Part.bar, child: const _TabStrip()),
+            LayoutId(id: _Part.body, child: _body(work, dress)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// What is under the toolbar: the list, the page or tab, and the panels
+  /// beside it. A look can put the list at the right.
+  Widget _body(Workspace work, Dress dress) {
+    final gap = 8 * dress.gap, rail = dress.sidebar.place;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        rail == Place.left ? 0 : gap * .5,
+        0,
+        // The list and the rail bring room of their own.
+        dress.listRight || rail == Place.right ? 2 : gap,
+        rail == Place.bottom ? 2 : gap,
+      ),
+      child: ListenableBuilder(
+        listenable: work,
+        builder: (context, _) {
+          const lists = [_TabList(key: ValueKey('tab list')), _PageList(key: ValueKey('page list'))];
+          return Row(
+            children: [
+              if (!dress.listRight) ...lists,
+              ListenableBuilder(
+                key: const ValueKey('room'),
+                listenable: Listenable.merge([fullScreen, sideList, pageBar]),
+                builder: (context, _) {
+                  final bar = barLayout(fullScreen.value, dress);
+                  return AnimatedContainer(
+                    duration: Motion.medium,
+                    curve: Motion.smooth,
+                    width: work.active == null && bar.list == 0 ? bar.title - 4 : (bar.list == 0 && rail != Place.left ? gap * .5 : 0),
+                  );
+                },
+              ),
+              Expanded(
+                key: const ValueKey('front'),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Offstage(
+                      offstage: work.active != null,
+                      child: TickerMode(
+                        enabled: work.active == null,
+                        child: AnimatedSwitcher(
+                          duration: Motion.medium,
+                          switchOutCurve: Motion.exit,
+                          switchInCurve: Motion.smooth,
+                          transitionBuilder: (child, animation) => FadeTransition(
+                            opacity: animation,
+                            child: SlideTransition(
+                              position: Tween(begin: Motion.reduce ? Offset.zero : const Offset(0, .012), end: Offset.zero).animate(animation),
+                              child: child,
                             ),
-                            Expanded(
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  Offstage(
-                                    offstage: work.active != null,
-                                    child: TickerMode(
-                                      enabled: work.active == null,
-                                      child: AnimatedSwitcher(
-                                        duration: Motion.medium,
-                                        switchOutCurve: Motion.exit,
-                                        switchInCurve: Motion.smooth,
-                                        transitionBuilder: (child, animation) => FadeTransition(
-                                          opacity: animation,
-                                          child: SlideTransition(
-                                            position: Tween(begin: Motion.reduce ? Offset.zero : const Offset(0, .012), end: Offset.zero).animate(animation),
-                                            child: child,
-                                          ),
-                                        ),
-                                        layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
-                                        child: KeyedSubtree(key: ValueKey(work.section), child: _page(work.section)),
-                                      ),
-                                    ),
-                                  ),
-                                  for (final tab in work.tabs)
-                                    Offstage(
-                                      key: ValueKey(tab.id),
-                                      offstage: tab != work.active,
-                                      child: TickerMode(
-                                        enabled: tab == work.active,
-                                        child: _ShowSoftly(
-                                          shown: tab == work.active,
-                                          child: switch (tab) {
-                                            TermTab() => TermTabView(tab: tab, front: tab == work.active),
-                                            EditorTab() => EditorPane(group: tab.group, front: tab == work.active, ownTab: true),
-                                            ChangesTab() => ChangesView(tab: tab),
-                                            BoardTab() => BoardView(tab: tab, front: tab == work.active),
-                                            _ => const SizedBox.shrink(),
-                                          },
-                                        ),
-                                      ),
-                                    ),
-                                  // Notes float over every tab, under the app's sheets.
-                                  const FloatingNotes(),
-                                ],
-                              ),
-                            ),
-                            const _SidePanelSlot(),
-                            const _LookChatSlot(),
-                          ],
+                          ),
+                          layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
+                          child: KeyedSubtree(key: ValueKey(work.section), child: _page(work.section)),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                    for (final tab in work.tabs)
+                      Offstage(
+                        key: ValueKey(tab.id),
+                        offstage: tab != work.active,
+                        child: TickerMode(
+                          enabled: tab == work.active,
+                          child: _ShowSoftly(
+                            shown: tab == work.active,
+                            child: switch (tab) {
+                              TermTab() => TermTabView(tab: tab, front: tab == work.active),
+                              EditorTab() => EditorPane(group: tab.group, front: tab == work.active, ownTab: true),
+                              ChangesTab() => ChangesView(tab: tab),
+                              BoardTab() => BoardView(tab: tab, front: tab == work.active),
+                              _ => const SizedBox.shrink(),
+                            },
+                          ),
+                        ),
+                      ),
+                    // Notes float over every tab, under the app's sheets.
+                    const FloatingNotes(),
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
+              const _SidePanelSlot(key: ValueKey('side panel')),
+              const _LookChatSlot(key: ValueKey('look chat')),
+              if (dress.listRight) ...lists,
+            ],
+          );
+        },
       ),
     );
   }
@@ -251,6 +266,43 @@ class AppShell extends StatelessWidget {
     Section.secrets => const VaultGate(child: SecretsPage()),
     Section.settings => const SettingsPage(),
   };
+}
+
+/// How high the toolbar is. On the Mac the window buttons sit in it.
+double get _barHeight => os.isMac ? 46 : 42;
+
+enum _Part { rail, bar, body }
+
+/// Where the side panel, the toolbar and the rest go. The same three parts
+/// whatever edge the panel is at, so moving it keeps everything open.
+class _ShellLayout extends MultiChildLayoutDelegate {
+  _ShellLayout({required this.bar, required this.top});
+  final SidebarDress bar;
+  final double top;
+
+  @override
+  void performLayout(Size size) {
+    final thick = bar.thick;
+    final rail = switch (bar.place) {
+      Place.left => Rect.fromLTWH(0, 0, thick, size.height),
+      Place.right => Rect.fromLTWH(size.width - thick, 0, thick, size.height),
+      Place.top => Rect.fromLTWH(0, top, size.width, thick),
+      Place.bottom => Rect.fromLTWH(0, size.height - thick, size.width, thick),
+    };
+    final left = bar.place == Place.left ? thick : 0.0, right = bar.place == Place.right ? thick : 0.0;
+    final above = top + (bar.place == Place.top ? thick : 0), below = bar.place == Place.bottom ? thick : 0.0;
+    void put(_Part part, Rect at) {
+      layoutChild(part, BoxConstraints.tight(Size(at.width < 0 ? 0 : at.width, at.height < 0 ? 0 : at.height)));
+      positionChild(part, at.topLeft);
+    }
+
+    put(_Part.rail, rail);
+    put(_Part.bar, Rect.fromLTWH(left, 0, size.width - left - right, top));
+    put(_Part.body, Rect.fromLTWH(left, above, size.width - left - right, size.height - above - below));
+  }
+
+  @override
+  bool shouldRelayout(_ShellLayout old) => old.top != top || old.bar != bar;
 }
 
 /// Locks the vault. Terminals stay as they are.
@@ -311,22 +363,34 @@ void showTerminals() {
 /// Shows the SSH page looked at last.
 void showSsh() => core.work.go(_lastSsh);
 
+/// How wide the list of tabs is. With the window buttons over it, its name
+/// and its + button need some more.
+double _tabListWidth(Dress dress) => os.isMac && !dress.listRight && dress.sidebar.place != Place.left ? 264 : 228;
+
 /// How the toolbar row lines up with the columns under it, as Mail and Notes
 /// have it: over the list, its name and its + button; over the content, the
-/// page's name where the content starts. Measured from the rail's right edge.
-({bool lights, bool hasList, double list, double lead, double title}) barLayout(bool full) {
+/// page's name where the content starts. Measured from the rail's right
+/// edge, or from the window's when the rail is not at the left. [list] is a
+/// list at the left, [right] one at the right.
+({double lights, bool button, bool hasList, double list, double right, double lead, double title}) barLayout(bool full, Dress dress) {
   final work = core.work;
+  final atLeft = dress.sidebar.place == Place.left;
   // The window buttons sit over the rail and a little past it.
-  final lights = os.isMac && !full;
+  final double lights = os.isMac && !full ? math.max(0.0, 84 - (atLeft ? dress.sidebar.thick : 0)) : 0;
   final own = work.active == null && !sshPages.contains(work.section) ? pageBar.value?.listWidth ?? 0.0 : 0.0;
   final hasList = work.active != null || sshPages.contains(work.section) || own > 0;
-  final list = !sideList.value ? 0.0 : (work.active != null ? 228.0 : (sshPages.contains(work.section) ? 214.0 : own));
+  final list = !sideList.value ? 0.0 : (work.active != null ? _tabListWidth(dress) : (sshPages.contains(work.section) ? 214.0 : own));
+  // A page's own list stays where the page has it.
+  final right = dress.listRight && own == 0 ? list : 0.0;
   // The sidebar button comes right after the window buttons, a clear gap
   // from them, as Mac apps have it; in full screen, where they are gone, it
   // sits over the rail.
-  final lead = (lights ? 26.0 : 0.0) + (lights && hasList ? 38.0 : 0.0);
-  final title = list > 0 ? list + 12 : (lead + 8 > 36 ? lead + 8 : 36.0);
-  return (lights: lights, hasList: hasList, list: list, lead: lead, title: title);
+  final button = lights > 0 || !atLeft;
+  final edge = lights > 0 ? lights : (atLeft ? 0.0 : 8.0);
+  final lead = edge + (button && hasList ? 38.0 : 0.0);
+  final left = list - right;
+  final title = left > 0 ? left + 12 : (lead + 8 > 36 ? lead + 8 : 36.0);
+  return (lights: edge, button: button, hasList: hasList, list: left, right: right, lead: lead, title: title);
 }
 
 /// Shows or hides the list beside the rail, as the sidebar button in a Mac
@@ -352,148 +416,219 @@ const sshPages = [Section.hosts, Section.computers, Section.files, Section.keych
 Section _lastSsh = Section.hosts;
 
 /// The rail: what kind of thing is in front. Terminals, the SSH pages
-/// (their list shows beside it), Automations; at the bottom the account
-/// and Settings. Holding the pointer on an icon says what it is.
+/// (their list shows beside it), Automations; at the end the account
+/// and Settings. Holding the pointer on an icon says what it is. A look
+/// says which edge it is at, how it is drawn and the order of its places.
 class _Sidebar extends StatelessWidget {
   const _Sidebar();
 
   @override
   Widget build(BuildContext context) {
+    final bar = context.tk.dress.sidebar;
+    final panel = _panel(context, bar);
+    if (bar.across) return Padding(padding: const EdgeInsets.fromLTRB(8, 3, 8, 7), child: panel);
     return ValueListenableBuilder(
       valueListenable: fullScreen,
-      builder: (context, full, _) => SizedBox(
-        width: 58,
-        child: Column(
-          children: [
-            // On the Mac the window buttons sit here, above the rail, at the
-            // left of the row of tabs. Dragging here moves the window.
-            DragToMoveArea(
-              child: SizedBox(
-                height: os.isMac ? 46 : 42,
-                width: double.infinity,
-                child: ListenableBuilder(
-                  listenable: Listenable.merge([core.work, sideList, pageBar]),
-                  builder: (context, _) {
-                    final bar = barLayout(full);
-                    return AnimatedSwitcher(
-                      duration: Motion.fast,
-                      switchInCurve: Motion.smooth,
-                      switchOutCurve: Motion.exit,
-                      child: !bar.lights && bar.hasList
-                          ? const Padding(
-                              key: ValueKey('sidebar'),
-                              padding: EdgeInsets.only(left: 2, top: 2),
-                              child: Center(child: _SidebarButton()),
-                            )
-                          : const SizedBox.shrink(),
-                    );
-                  },
-                ),
+      builder: (context, full, _) => Column(
+        children: [
+          // On the Mac the window buttons sit here, above the rail, at the
+          // left of the row of tabs. Dragging here moves the window.
+          DragToMoveArea(
+            child: SizedBox(
+              height: _barHeight,
+              width: double.infinity,
+              child: ListenableBuilder(
+                listenable: Listenable.merge([core.work, sideList, pageBar]),
+                builder: (context, _) {
+                  final row = barLayout(full, context.tk.dress);
+                  return AnimatedSwitcher(
+                    duration: Motion.fast,
+                    switchInCurve: Motion.smooth,
+                    switchOutCurve: Motion.exit,
+                    child: !row.button && row.hasList
+                        ? const Padding(
+                            key: ValueKey('sidebar'),
+                            padding: EdgeInsets.only(left: 2, top: 2),
+                            child: Center(child: _SidebarButton()),
+                          )
+                        : const SizedBox.shrink(),
+                  );
+                },
               ),
             ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(6, 0, 4, 6),
-                child: GlassPanel(
-                  radius: 11,
-                  padding: const EdgeInsets.all(5),
-                  child: ListenableBuilder(
-                    listenable: Listenable.merge([core.work, core.vault]),
-                    builder: (context, _) {
-                      final work = core.work;
-                      final page = work.active == null;
-                      return Column(
-                        children: [
-                          SidebarRow(
-                            icon: LucideIcons300.search,
-                            label: 'Search',
-                            hint: 'Hosts, files, commands and snippets.',
-                            shortcut: os.appShortcutLabel('P'),
-                            onTap: () => core.palette.value = true,
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 5),
-                            child: Container(width: 18, height: 1, color: context.tk.line),
-                          ),
-                          SidebarRow(
-                            icon: LucideIcons300.squareTerminal,
-                            label: 'Terminals',
-                            hint: 'Your terminals and open files, in tabs.',
-                            shortcut: os.appShortcutLabel('1', alt: true),
-                            selected: !page,
-                            onTap: showTerminals,
-                          ),
-                          const SizedBox(height: 2),
-                          SidebarRow(
-                            icon: LucideIcons300.server,
-                            label: 'SSH',
-                            hint: 'Hosts, your other computers, files, keys, port forwarding, snippets and known hosts.',
-                            shortcut: os.appShortcutLabel('2', alt: true),
-                            selected: page && sshPages.contains(work.section),
-                            onTap: showSsh,
-                          ),
-                          const SizedBox(height: 2),
-                          SidebarRow(
-                            icon: Section.automations.icon,
-                            label: 'Automations',
-                            hint: 'Steps Somme runs for you, by hand or on a schedule.',
-                            shortcut: os.appShortcutLabel('3', alt: true),
-                            selected: page && work.section == Section.automations,
-                            onTap: () => work.go(Section.automations),
-                          ),
-                          const SizedBox(height: 2),
-                          SidebarRow(
-                            icon: Section.notes.icon,
-                            label: 'Notes',
-                            hint: 'Checklists, commands and what to know about a server. Notes can float over your terminals.',
-                            shortcut: os.appShortcutLabel('4', alt: true),
-                            selected: page && work.section == Section.notes,
-                            onTap: () => work.go(Section.notes),
-                          ),
-                          const SizedBox(height: 2),
-                          SidebarRow(
-                            icon: Section.secrets.icon,
-                            label: 'Secrets',
-                            hint: 'API keys, tokens and passwords, locked. Load them into a terminal without them showing.',
-                            shortcut: os.appShortcutLabel('5', alt: true),
-                            selected: page && work.section == Section.secrets,
-                            onTap: () => work.go(Section.secrets),
-                          ),
-                          const Spacer(),
-                          const _VisitRows(),
-                          const UpdateRow(),
-                          const _SyncRow(),
-                          const _AccountRow(),
-                          SidebarRow(
-                            icon: Section.settings.icon,
-                            label: 'Settings',
-                            hint: 'Look, terminals, AI, agents and your account.',
-                            shortcut: os.appShortcutLabel(','),
-                            quiet: true,
-                            selected: page && work.section == Section.settings,
-                            onTap: () => work.go(Section.settings),
-                          ),
-                          // There is nothing to lock while the vault is shut.
-                          if (core.vault.unlocked)
-                            SidebarRow(
-                              icon: LucideIcons300.lock,
-                              label: 'Lock',
-                              hint: 'Closes the vault. Terminals keep running.',
-                              shortcut: os.appShortcutLabel('L', shift: true),
-                              quiet: true,
-                              onTap: lockVault,
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+          Expanded(
+            child: Padding(padding: bar.place == Place.left ? const EdgeInsets.fromLTRB(6, 0, 4, 6) : const EdgeInsets.fromLTRB(4, 0, 6, 6), child: panel),
+          ),
+        ],
       ),
     );
+  }
+
+  /// The places, on their panel. They scroll when the window is too small
+  /// to show them all. Settings is at the far end, outside of what scrolls,
+  /// so it is never out of sight.
+  Widget _panel(BuildContext context, SidebarDress bar) {
+    final direction = bar.across ? Axis.horizontal : Axis.vertical;
+    final places = ListenableBuilder(
+      listenable: Listenable.merge([core.work, core.vault]),
+      builder: (context, _) {
+        final first = Flex(direction: direction, mainAxisSize: MainAxisSize.min, children: _places(context, bar));
+        final last = Flex(direction: direction, mainAxisSize: MainAxisSize.min, children: _ends(bar));
+        final line = _line(context, bar);
+        final floating = bar.shape == SidebarShape.floating;
+        return LayoutBuilder(
+          builder: (context, box) {
+            final most = (bar.across ? box.maxWidth : box.maxHeight) * .75;
+            return Flex(
+              direction: direction,
+              mainAxisSize: floating ? MainAxisSize.min : MainAxisSize.max,
+              children: [
+                Flexible(
+                  fit: floating ? FlexFit.loose : FlexFit.tight,
+                  child: Align(
+                    alignment: bar.across ? Alignment.centerLeft : Alignment.topCenter,
+                    widthFactor: floating || !bar.across ? 1 : null,
+                    heightFactor: floating || bar.across ? 1 : null,
+                    child: SingleChildScrollView(scrollDirection: direction, child: first),
+                  ),
+                ),
+                if (floating) line,
+                ConstrainedBox(
+                  constraints: bar.across ? BoxConstraints(maxWidth: most) : BoxConstraints(maxHeight: most),
+                  // From its end: with too little room even for these,
+                  // Settings still shows.
+                  child: SingleChildScrollView(scrollDirection: direction, reverse: true, child: last),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    final Widget panel = bar.shape == SidebarShape.bare
+        ? Padding(padding: const EdgeInsets.all(5), child: places)
+        : GlassPanel(radius: bar.shape == SidebarShape.floating ? 15 : 11, color: bar.color, padding: const EdgeInsets.all(5), child: places);
+    return bar.shape == SidebarShape.floating ? Center(child: panel) : panel;
+  }
+
+  Widget _line(BuildContext context, SidebarDress bar) {
+    final color = RailInk.of(context.tk).line;
+    return bar.across
+        ? Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Container(width: 1, height: 18, color: color),
+          )
+        : Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Container(width: 18, height: 1, color: color),
+          );
+  }
+
+  /// The places themselves, in the look's order.
+  List<Widget> _places(BuildContext context, SidebarDress bar) {
+    final work = core.work;
+    final page = work.active == null;
+    final all = <String, Widget>{
+      'search': SidebarRow(
+        place: 'search',
+        icon: LucideIcons300.search,
+        label: 'Search',
+        hint: 'Hosts, files, commands and snippets.',
+        shortcut: os.appShortcutLabel('P'),
+        onTap: () => core.palette.value = true,
+      ),
+      'terminals': SidebarRow(
+        place: 'terminals',
+        icon: LucideIcons300.squareTerminal,
+        label: 'Terminals',
+        hint: 'Your terminals and open files, in tabs.',
+        shortcut: os.appShortcutLabel('1', alt: true),
+        selected: !page,
+        onTap: showTerminals,
+      ),
+      'ssh': SidebarRow(
+        place: 'ssh',
+        icon: LucideIcons300.server,
+        label: 'SSH',
+        hint: 'Hosts, your other computers, files, keys, port forwarding, snippets and known hosts.',
+        shortcut: os.appShortcutLabel('2', alt: true),
+        selected: page && sshPages.contains(work.section),
+        onTap: showSsh,
+      ),
+      'automations': SidebarRow(
+        place: 'automations',
+        icon: Section.automations.icon,
+        label: 'Automations',
+        hint: 'Steps Somme runs for you, by hand or on a schedule.',
+        shortcut: os.appShortcutLabel('3', alt: true),
+        selected: page && work.section == Section.automations,
+        onTap: () => work.go(Section.automations),
+      ),
+      'notes': SidebarRow(
+        place: 'notes',
+        icon: Section.notes.icon,
+        label: 'Notes',
+        hint: 'Checklists, commands and what to know about a server. Notes can float over your terminals.',
+        shortcut: os.appShortcutLabel('4', alt: true),
+        selected: page && work.section == Section.notes,
+        onTap: () => work.go(Section.notes),
+      ),
+      'secrets': SidebarRow(
+        place: 'secrets',
+        icon: Section.secrets.icon,
+        label: 'Secrets',
+        hint: 'API keys, tokens and passwords, locked. Load them into a terminal without them showing.',
+        shortcut: os.appShortcutLabel('5', alt: true),
+        selected: page && work.section == Section.secrets,
+        onTap: () => work.go(Section.secrets),
+      ),
+    };
+    final names = [
+      ...bar.order.where(all.containsKey),
+      for (final name in all.keys)
+        if (!bar.order.contains(name)) name,
+    ]..removeWhere(bar.hide.contains);
+    return [
+      for (final (index, name) in names.indexed) ...[
+        // Search is no page: a line sets it apart while it comes first.
+        if (index > 0) index == 1 && names.first == 'search' ? _line(context, bar) : const SizedBox(width: 2, height: 2),
+        KeyedSubtree(key: ValueKey(name), child: all[name]!),
+      ],
+    ];
+  }
+
+  /// What is at the far end: who is here, updates, sync, the account and
+  /// Settings.
+  List<Widget> _ends(SidebarDress bar) {
+    final work = core.work;
+    return [
+      const _VisitRows(),
+      const UpdateRow(),
+      if (!bar.hide.contains('sync')) const _SyncRow(),
+      if (!bar.hide.contains('account')) const _AccountRow(),
+      SidebarRow(
+        place: 'settings',
+        icon: Section.settings.icon,
+        label: 'Settings',
+        hint: 'Look, terminals, AI, agents and your account.',
+        shortcut: os.appShortcutLabel(','),
+        quiet: true,
+        selected: work.active == null && work.section == Section.settings,
+        onTap: () => work.go(Section.settings),
+      ),
+      // There is nothing to lock while the vault is shut.
+      if (core.vault.unlocked)
+        SidebarRow(
+          place: 'lock',
+          icon: LucideIcons300.lock,
+          label: 'Lock',
+          hint: 'Closes the vault. Terminals keep running.',
+          shortcut: os.appShortcutLabel('L', shift: true),
+          quiet: true,
+          onTap: lockVault,
+        ),
+    ];
   }
 }
 
@@ -501,7 +636,7 @@ class _Sidebar extends StatelessWidget {
 /// work in. Pinned tabs come first. It shows while a tab is in front; the
 /// top of the window is left free for dragging it.
 class _TabList extends StatefulWidget {
-  const _TabList();
+  const _TabList({super.key});
 
   @override
   State<_TabList> createState() => _TabListState();
@@ -717,17 +852,18 @@ class _TabListState extends State<_TabList> {
       builder: (context, _) {
         final work = core.work;
         final shown = work.active != null && sideList.value;
+        final right = context.tk.dress.listRight;
         _rows.removeWhere((tab, _) => !work.tabs.contains(tab));
         _watch();
         _groups = [for (final tab in work.tabs) _groupOf(tab).key].join('\n');
         return AnimatedSize(
           duration: Motion.medium,
           curve: Motion.smooth,
-          alignment: Alignment.centerLeft,
+          alignment: right ? Alignment.centerRight : Alignment.centerLeft,
           child: !shown
               ? const SizedBox(height: double.infinity)
               : SizedBox(
-                  width: 228,
+                  width: _tabListWidth(context.tk.dress),
                   child: Row(
                     children: [
                       Expanded(
@@ -935,10 +1071,10 @@ class _GroupHeadState extends State<_GroupHead> {
                     turns: widget.open ? .25 : 0,
                     duration: Motion.fast,
                     curve: Motion.smooth,
-                    child: Icon(LucideIcons300.chevronRight, size: 11, color: t.t3),
+                    child: AppIcon(LucideIcons300.chevronRight, size: 11, color: t.t3),
                   ),
                   const SizedBox(width: 4),
-                  Icon(widget.icon, size: 13, color: front != null ? t.tx : t.t3),
+                  AppIcon(widget.icon, size: 13, color: front != null ? t.tx : t.t3),
                   const SizedBox(width: 6),
                   Expanded(
                     child: name != null
@@ -983,7 +1119,7 @@ class _GroupHeadState extends State<_GroupHead> {
 /// The list beside the rail while an SSH page shows: each page by name, as
 /// Wren lists its pages. It slides away for the other pages and terminals.
 class _PageList extends StatelessWidget {
-  const _PageList();
+  const _PageList({super.key});
 
   static String _hint(Section s) => switch (s) {
     Section.hosts => 'Servers you saved',
@@ -1087,7 +1223,7 @@ class NavRow extends StatelessWidget {
           decoration: BoxDecoration(color: selected ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: rounded(8)),
           child: Row(
             children: [
-              Icon(icon, size: 15, color: selected ? t.tx : t.t2),
+              AppIcon(icon, size: 15, color: selected ? t.tx : t.t2),
               const SizedBox(width: 9),
               Expanded(
                 child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.body.copyWith(height: 1.2)),
@@ -1176,13 +1312,15 @@ class _VisitRows extends StatelessWidget {
         duration: Motion.medium,
         curve: Motion.smooth,
         alignment: Alignment.bottomCenter,
-        child: Column(
+        child: Flex(
+          direction: t.dress.sidebar.across ? Axis.horizontal : Axis.vertical,
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final visit in core.devices.visits)
               Padding(
-                padding: const EdgeInsets.only(bottom: 2),
+                padding: t.dress.sidebar.across ? const EdgeInsets.only(right: 2) : const EdgeInsets.only(bottom: 2),
                 child: SidebarRow(
+                  short: 'Here',
                   icon: LucideIcons300.monitorSmartphone,
                   label: visit.tab == null ? '${visit.device} is in a terminal here' : '${visit.device} is in a tab here',
                   hint: visit.tab == null
@@ -1217,6 +1355,8 @@ class _AccountRow extends StatelessWidget {
         final signedIn = account != null && account.signedIn;
         final login = (signedIn ? account.login : null) ?? (github.fake ? GitHubHub.fakeLogin : null);
         return SidebarRow(
+          place: 'account',
+          short: login ?? 'Sign in',
           icon: LucideIcons300.circleUser,
           label: login == null ? 'Sign in' : '@$login',
           hint: login == null ? 'Sign in with GitHub to keep hosts, keys and themes the same on your computers.' : 'Your GitHub profile.',
@@ -1244,6 +1384,8 @@ class _SyncRow extends StatelessWidget {
         if (account == null || !account.signedIn || sync == null || !sync.enabled) return const SizedBox.shrink();
         final bad = sync.lastError != null;
         return SidebarRow(
+          place: 'sync',
+          short: 'Sync',
           icon: bad ? LucideIcons300.cloudOff : LucideIcons300.cloud,
           label: sync.syncing ? 'Syncing' : (bad ? 'Sync has a problem' : 'Synced'),
           hint: bad ? sync.lastError : 'Hosts, keys, snippets and themes are the same on your computers.',
@@ -1270,7 +1412,7 @@ class _TabStripState extends State<_TabStrip> {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: os.isMac ? 46 : 42,
+      height: _barHeight,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -1283,7 +1425,7 @@ class _TabStripState extends State<_TabStrip> {
                 listenable: Listenable.merge([core.work, sideList, pageBar]),
                 builder: (context, _) {
                   final work = core.work;
-                  final bar = barLayout(full);
+                  final bar = barLayout(full, context.tk.dress);
                   final spec = work.active == null ? pageBar.value : null;
                   final ssh = work.active == null && sshPages.contains(work.section);
                   final t = context.tk;
@@ -1293,8 +1435,8 @@ class _TabStripState extends State<_TabStrip> {
                         children: [
                           // Past the window buttons, a clear gap, then the
                           // sidebar button.
-                          AnimatedContainer(duration: Motion.medium, curve: Motion.smooth, width: bar.lights ? 26 : 0),
-                          if (bar.lights && bar.hasList) ...[const _SidebarButton(), const SizedBox(width: 8)],
+                          AnimatedContainer(duration: Motion.medium, curve: Motion.smooth, width: bar.lights),
+                          if (bar.button && bar.hasList) ...[const _SidebarButton(), const SizedBox(width: 8)],
                           // Over the list: its name, and its + button at its end.
                           AnimatedSize(
                             duration: Motion.medium,
@@ -1304,22 +1446,7 @@ class _TabStripState extends State<_TabStrip> {
                                 ? const SizedBox(height: 30)
                                 : SizedBox(
                                     width: bar.list - bar.lead,
-                                    child: Row(
-                                      children: [
-                                        SizedBox(width: bar.lights ? 0 : 12),
-                                        Expanded(
-                                          child: Text(
-                                            work.active != null ? 'Terminals' : (ssh ? 'SSH' : spec?.listTitle ?? ''),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: t.title,
-                                          ),
-                                        ),
-                                        if (work.active != null) const _NewTabButton(),
-                                        if (!ssh && work.active == null) ...?spec?.listActions,
-                                        const SizedBox(width: 6),
-                                      ],
-                                    ),
+                                    child: _listHead(context, ssh, spec, indent: bar.button ? 0 : 12),
                                   ),
                           ),
                           // The page's name, where its content starts, as a Mac
@@ -1355,7 +1482,7 @@ class _TabStripState extends State<_TabStrip> {
                                                 if (name.isNotEmpty && name != group) ...[
                                                   Padding(
                                                     padding: const EdgeInsets.symmetric(horizontal: 6),
-                                                    child: Icon(LucideIcons300.chevronRight, size: 14, color: t.t3),
+                                                    child: AppIcon(LucideIcons300.chevronRight, size: 14, color: t.t3),
                                                   ),
                                                   Flexible(
                                                     child: Text(
@@ -1453,6 +1580,8 @@ class _TabStripState extends State<_TabStrip> {
                                 onTap: toggleSidePanel,
                               ),
                             ),
+                          // A list at the right has its name over it there.
+                          if (bar.right > 0) SizedBox(width: bar.right - 6, child: _listHead(context, ssh, spec, indent: 14)),
                         ],
                       );
                     },
@@ -1465,6 +1594,22 @@ class _TabStripState extends State<_TabStrip> {
       ),
     );
   }
+}
+
+/// The name over the list, and its + button.
+Widget _listHead(BuildContext context, bool ssh, BarSpec? spec, {required double indent}) {
+  final front = core.work.active != null;
+  return Row(
+    children: [
+      SizedBox(width: indent),
+      Expanded(
+        child: Text(front ? 'Terminals' : (ssh ? 'SSH' : spec?.listTitle ?? ''), maxLines: 1, overflow: TextOverflow.ellipsis, style: context.tk.title),
+      ),
+      if (front) const _NewTabButton(),
+      if (!ssh && !front) ...?spec?.listActions,
+      const SizedBox(width: 6),
+    ],
+  );
 }
 
 /// Opens the commit graph beside the terminals. It shows for a shell on
@@ -1609,7 +1754,7 @@ class _CountButton extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 14, color: on ? t.tx : (onTap == null ? t.t3 : t.t2)),
+                AppIcon(icon, size: 14, color: on ? t.tx : (onTap == null ? t.t3 : t.t2)),
                 if (number != null && number > 0) ...[
                   const SizedBox(width: 5),
                   Text(
@@ -1677,7 +1822,7 @@ void toggleSidePanel() => core.settings.set({'sidePanel': !core.settings.flag('s
 /// The panel beside the terminal in front. It follows the pane with the
 /// keyboard. A played-back log gets none.
 class _SidePanelSlot extends StatelessWidget {
-  const _SidePanelSlot();
+  const _SidePanelSlot({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -1706,7 +1851,7 @@ class _SidePanelSlot extends StatelessWidget {
 /// The look chat, while it is open. It shows beside every page and tab, so
 /// a change can be seen wherever the user is.
 class _LookChatSlot extends StatelessWidget {
-  const _LookChatSlot();
+  const _LookChatSlot({super.key});
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
@@ -2060,12 +2205,7 @@ class _TabChipState extends State<_TabChip> {
   Future<void> _deleteBoard(BuildContext context, BoardTab tab) async {
     final kept = tab.kept;
     if (kept == null) return;
-    final yes = await confirm(
-      context,
-      title: 'Delete “${kept.name}”?',
-      text: 'It goes from all your devices. This can not be undone.',
-      action: 'Delete',
-    );
+    final yes = await confirm(context, title: 'Delete “${kept.name}”?', text: 'It goes from all your devices. This can not be undone.', action: 'Delete');
     if (yes) await core.work.deleteKept(kept.id);
   }
 
@@ -2154,7 +2294,7 @@ class _TabChipState extends State<_TabChip> {
                 final pane = tab is TermTab ? tab.pane : null;
                 final onFill = widget.vertical && active;
                 final Widget mark = pane == null
-                    ? Icon(
+                    ? AppIcon(
                         tab is ChangesTab
                             ? (tab.commit != null ? LucideIcons300.gitCommitHorizontal : LucideIcons300.fileDiff)
                             : (tab is BoardTab ? LucideIcons300.presentation : LucideIcons300.fileCode),
@@ -2163,8 +2303,8 @@ class _TabChipState extends State<_TabChip> {
                       )
                     : switch (pane.frame?.status) {
                         rs.StatusKind.connecting => const PulseDot(size: 7),
-                        rs.StatusKind.failed => Icon(LucideIcons300.circleAlert, size: 13, color: t.bad),
-                        rs.StatusKind.closed => Icon(LucideIcons300.circleOff, size: 13, color: t.t3),
+                        rs.StatusKind.failed => AppIcon(LucideIcons300.circleAlert, size: 13, color: t.bad),
+                        rs.StatusKind.closed => AppIcon(LucideIcons300.circleOff, size: 13, color: t.t3),
                         // A shell with administrator rights says so before anything else.
                         _ when pane.admin => Tooltip(
                           message: 'Administrator rights',
@@ -2172,7 +2312,7 @@ class _TabChipState extends State<_TabChip> {
                         ),
                         _ => switch (pane.hostId == null ? null : core.library.host(pane.hostId)) {
                           final host? => HostGlyph(host, size: 13, plain: onFill ? t.tx : t.t2),
-                          null => Icon(
+                          null => AppIcon(
                             pane.joined ? LucideIcons300.monitorSmartphone : (pane.local ? LucideIcons300.terminal : LucideIcons300.server),
                             size: 13,
                             color: onFill ? t.tx : t.t2,
@@ -2190,7 +2330,7 @@ class _TabChipState extends State<_TabChip> {
                       const SizedBox(width: 6),
                       Tooltip(
                         message: 'What you type goes to every pane',
-                        child: Icon(LucideIcons300.radioTower, size: 12, color: t.warn),
+                        child: AppIcon(LucideIcons300.radioTower, size: 12, color: t.warn),
                       ),
                     ],
                     const SizedBox(width: 7),
@@ -2225,7 +2365,7 @@ class _TabChipState extends State<_TabChip> {
                     if (tab.pinned)
                       Padding(
                         padding: const EdgeInsets.only(left: 4, right: 2),
-                        child: Icon(LucideIcons300.pin, size: 11, color: t.t3),
+                        child: AppIcon(LucideIcons300.pin, size: 11, color: t.t3),
                       ),
                     // Another of the user's computers sees this tab and types in it.
                     if (tab is TermTab && core.devices.inTab(tab.panes) != null)
@@ -2233,7 +2373,7 @@ class _TabChipState extends State<_TabChip> {
                         padding: const EdgeInsets.only(left: 4, right: 2),
                         child: Tooltip(
                           message: '${core.devices.inTab(tab.panes)} is in this tab',
-                          child: Icon(LucideIcons300.monitorSmartphone, size: 12, color: t.accent),
+                          child: AppIcon(LucideIcons300.monitorSmartphone, size: 12, color: t.accent),
                         ),
                       ),
                     // A file in the tab has changes that are not saved yet.

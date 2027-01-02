@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 import '../../core/core.dart';
 import '../../src/rust/api/notes.dart' as rs;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/pressable.dart';
 import 'note_editor.dart';
@@ -128,7 +129,7 @@ class _Check extends StatelessWidget {
                   borderRadius: BorderRadius.circular(4),
                   border: Border.all(color: done ? t.accent : t.t3, width: 1.2),
                 ),
-                child: done ? Icon(LucideIcons300.check, size: 11, color: t.onAccent) : null,
+                child: done ? AppIcon(LucideIcons300.check, size: 11, tint: false, color: t.onAccent) : null,
               ),
             ),
             Expanded(
@@ -271,7 +272,7 @@ class _NoteCardState extends State<NoteCard> {
                         if (icon != null)
                           Padding(
                             padding: const EdgeInsets.only(right: 6),
-                            child: Icon(icon, size: 12, color: t.t2),
+                            child: AppIcon(icon, size: 12, color: t.t2),
                           ),
                         Expanded(
                           child: Text(where, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.caption),

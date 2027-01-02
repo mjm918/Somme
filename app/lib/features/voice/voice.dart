@@ -8,6 +8,7 @@ import '../../core/core.dart';
 import '../../platform/platform_info.dart' as os;
 import '../../src/rust/api/voice.dart' as vo;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/pressable.dart';
 import '../files/files_page.dart' show sizeText;
@@ -110,7 +111,7 @@ class MicChip extends StatelessWidget {
                           const SizedBox(width: 6),
                           Text('Writing…', style: style),
                         ] else ...[
-                          Icon(LucideIcons300.mic, size: 12, color: offer ? pane.accent : pane.faint),
+                          AppIcon(LucideIcons300.mic, size: 12, color: offer ? pane.accent : pane.faint),
                           if (share != null) ...[const SizedBox(width: 5), Text(share, style: style)],
                         ],
                       ],
@@ -267,7 +268,7 @@ class VoiceOffer extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(LucideIcons300.mic, size: 12, color: pane.dim),
+                  AppIcon(LucideIcons300.mic, size: 12, color: pane.dim),
                   const SizedBox(width: 6),
                   Text('Voice typing', style: small.copyWith(fontWeight: FontWeight.w600)),
                 ],
@@ -313,7 +314,7 @@ class _PaneButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (icon != null) ...[Icon(icon, size: 12, color: ink), const SizedBox(width: 6)],
+            if (icon != null) ...[AppIcon(icon, size: 12, color: ink), const SizedBox(width: 6)],
             Text(
               label,
               style: TextStyle(fontSize: 12 * t.uiScale, height: 1.2, color: ink, fontWeight: FontWeight.w500),

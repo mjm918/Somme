@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 import '../../platform/platform_info.dart' as os;
 import '../../src/rust/api/agents.dart' as ag;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/surfaces.dart';
@@ -102,7 +103,7 @@ class _AskSheetState extends State<_AskSheet> {
                                   width: 34,
                                   height: 34,
                                   decoration: BoxDecoration(color: t.f2, borderRadius: rounded(9)),
-                                  child: Icon(
+                                  child: AppIcon(
                                     secrets != null ? LucideIcons300.keyRound : LucideIcons300.shieldQuestionMark,
                                     size: 17,
                                     color: secrets != null ? t.tx : t.warn,

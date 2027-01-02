@@ -37,6 +37,8 @@ pub const ARTWORK: &[(&str, &str, &str)] = &[
     ("JetBrains Mono font", "OFL-1.1", "https://github.com/JetBrains/JetBrainsMono"),
     ("Lucide icons", "ISC", "https://lucide.dev"),
     ("Phosphor icons", "MIT", "https://phosphoricons.com"),
+    ("Fluent Emoji, by Microsoft, for stickers", "MIT", "https://github.com/microsoft/fluentui-emoji"),
+    ("Noto Animated Emoji, by Google, for moving stickers, made smaller", "CC-BY-4.0", "https://googlefonts.github.io/noto-emoji-animation"),
     ("Simple Icons, for system logos", "CC0-1.0", "https://simpleicons.org"),
     ("Whisper speech model, by OpenAI", "MIT", "https://github.com/openai/whisper"),
     ("Silero VAD, which finds speech", "MIT", "https://github.com/snakers4/silero-vad"),

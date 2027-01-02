@@ -7,6 +7,7 @@ import '../../core/core.dart';
 import '../../shell/app_shell.dart' show EmptyState, PageHeader;
 import '../../src/rust/api/devices.dart' as dv;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/pressable.dart';
@@ -264,7 +265,7 @@ class _OpenTab extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
         child: Row(
           children: [
-            Icon(tab.server == null ? LucideIcons300.squareTerminal : LucideIcons300.server, size: 15, color: t.t2),
+            AppIcon(tab.server == null ? LucideIcons300.squareTerminal : LucideIcons300.server, size: 15, color: t.t2),
             const SizedBox(width: 10),
             Expanded(
               child: Column(

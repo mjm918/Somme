@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/canvas_camera.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/menu.dart';
@@ -357,7 +358,7 @@ class FlowCanvasState extends State<FlowCanvas> with SingleTickerProviderStateMi
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(label ?? 'line', style: t.caption.copyWith(fontSize: 10.5, height: 1.1, color: line.picked ? t.tx : t.t2)),
-                  if (line.picked) ...[const SizedBox(width: 4), Icon(LucideIcons300.x, size: 10, color: t.t2)],
+                  if (line.picked) ...[const SizedBox(width: 4), AppIcon(LucideIcons300.x, size: 10, color: t.t2)],
                 ],
               ),
             );
@@ -593,9 +594,9 @@ class StepCard extends StatelessWidget {
     final status = step?.status;
     final (Color rim, Widget? badge) = switch (status) {
       'running' => (t.accent, const Busy(size: 12)),
-      'done' => (t.ok.withValues(alpha: .7), Icon(LucideIcons300.circleCheck, size: 14, color: t.ok)),
-      'failed' => (t.bad, Icon(LucideIcons300.circleX, size: 14, color: t.bad)),
-      'skipped' => (t.cardRim, Icon(LucideIcons300.circleMinus, size: 14, color: t.t3)),
+      'done' => (t.ok.withValues(alpha: .7), AppIcon(LucideIcons300.circleCheck, size: 14, color: t.ok)),
+      'failed' => (t.bad, AppIcon(LucideIcons300.circleX, size: 14, color: t.bad)),
+      'skipped' => (t.cardRim, AppIcon(LucideIcons300.circleMinus, size: 14, color: t.t3)),
       _ => (picked || target ? t.accent : t.cardRim, null),
     };
     final started = step?.started, ended = step?.ended;
@@ -626,7 +627,7 @@ class StepCard extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Icon(kindIcon(type), size: 14, color: t.t2),
+                      AppIcon(kindIcon(type), size: 14, color: t.t2),
                       const SizedBox(width: 7),
                       Expanded(
                         child: Text(
@@ -638,7 +639,7 @@ class StepCard extends StatelessWidget {
                       ),
                       if (time != null) ...[const SizedBox(width: 6), Text(time, style: t.caption.copyWith(height: 1.2))],
                       // An AI set it up and no one has read it yet.
-                      if (unread) ...[const SizedBox(width: 6), Icon(LucideIcons300.sparkles, size: 12, color: t.warn)],
+                      if (unread) ...[const SizedBox(width: 6), AppIcon(LucideIcons300.sparkles, size: 12, color: t.warn)],
                       if (badge != null) ...[const SizedBox(width: 6), badge],
                     ],
                   ),

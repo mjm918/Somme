@@ -1,11 +1,14 @@
-//! Looks: the app's colors, glass, corners and text sizes as one small
-//! file. A look can be kept, shared as a file, or made by chatting with the
+//! Looks: the app's colors, glass, corners, text sizes, side panel, icons,
+//! background and stickers as one small file. A look can be kept, shared as a file, or made by chatting with the
 //! LLM.
 //!
 //! The model is given the look file and the user's words, and nothing else:
-//! no screen, no terminal text, no paths. What it sends back is only ever
+//! no screen, no terminal text, no paths. It is told the names of the
+//! stickers and pictures it may use. What it sends back is only ever
 //! read as a look. Weak contrast is fixed here, so no look can make the app
 //! unreadable.
+
+use std::collections::BTreeMap;
 
 use alacritty_terminal::vte::ansi::Rgb;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -24,13 +27,18 @@ const FILE_MOST: usize = 64 * 1024;
 /// Looks one user may keep.
 pub const MOST: usize = 60;
 /// Room for a whole look and a sentence. A thinking model spends some first.
-const MAX_TOKENS: u32 = 2500;
+const MAX_TOKENS: u32 = 6000;
 /// Things said before this one that the model is reminded of.
 const KEPT_TURNS: usize = 4;
 /// Text must stand this far from what is behind it, as WCAG counts it.
 const READS: f64 = 4.5;
+/// Enough for the short, bold words on a button. White on a strong pink is
+/// 4.4, and black there looks wrong.
+const BUTTON: f64 = 4.0;
 /// Enough for a cursor or a grey to be seen.
 const SEEN: f64 = 3.0;
+/// A pattern or a picture this strong always finds room on a background.
+const CALM: f32 = 35.;
 
 const RULES: &str = r##"You restyle Somme, a terminal app, by changing its look file. You are given the look as JSON and what the user wants.
 
@@ -43,7 +51,8 @@ The look file:
 - dark: true for a dark look, false for a light one.
 - colors: colors as hex, like "#1a2b3c".
   background: the window. surface: panels and menus. raised: hovered rows and soft buttons. text: main text. muted: second text. border: thin lines. accent: main buttons, links and what is picked. onAccent: text on the accent. red, green, yellow, blue, magenta, cyan: signs for errors, success, warnings and labels.
-- terminal: the terminal's own colors. text, background, cursor, selection, and ansi: the 16 ANSI colors in order (black, red, green, yellow, blue, magenta, cyan, white, then the 8 bright ones).
+- terminal: the terminal's own colors. background: the big area terminals fill, most of the window. text, cursor, selection, and ansi: the 16 ANSI colors in order (black, red, green, yellow, blue, magenta, cyan, white, then the 8 bright ones).
+- terminalClear: 0 to 70. How much of the window's background shows through terminals. 0, solid, is normal.
 - glass: 0 to 100. How see-through panels are. 0 is solid, 50 is normal, 100 is very clear.
 - corners: 0 to 200. How round corners are, in percent. 0 is square, 100 is normal, 200 is very round.
 - textSize: the app's text size, 12 to 24. 14 is normal.
@@ -51,12 +60,44 @@ The look file:
 - lineSpacing: the space between terminal lines, 1.0 to 2.0. 1.25 is normal.
 - font: the name of a fixed-width font for terminals, like "JetBrains Mono".
 - fontEverywhere: true uses that font for the whole app.
+- sidebar: the side panel, the narrow bar of icons for the app's places.
+  place: "left", "right", "top" or "bottom" of the window. "left" is normal.
+  shape: "panel" is a full-length panel, normal. "floating" is a short dock in the middle of its edge, only as long as its icons. "bare" has no panel behind the icons.
+  size: "small", "normal" or "large". names: true shows each place's name under its icon.
+  picked: how the place in use is marked. "soft" is a soft fill, normal. "accent" is filled with the accent color. "edge" is a small bar at the edge.
+  color: the panel's own color as hex, or null for the normal glass.
+  iconColors: colors for single icons, by place, like {"terminals": "#ff7ab6"}. Setting a place to null takes its color away.
+  iconStickers: stickers drawn in place of single icons, by place, like {"notes": "strawberry"}. null puts the icon back.
+  order: the places from first to last, out of "search", "terminals", "ssh", "automations", "notes", "secrets". hide: places not to show, out of "search", "automations", "notes", "secrets", "sync", "account". Colors and stickers work for these places, and for "settings" and "lock".
+- icons: every icon in the app. style: "thin", "line" (normal), "bold", "filled" or "duotone", two shades. color: one color for all icons as hex, or null for the normal ones.
+- layout: list: "left" or "right", the side the list of tabs is on. spacing: "tight", "normal" or "roomy", the gaps between parts of the window.
+- background: what is behind everything in the window.
+  colors: none for the window color alone, or 1 to 3 colors that blend from the top left to the bottom right.
+  pattern: "none", "dots", "grid", "stripes", "checks", "hearts", "stars", "paws", "flowers", "clouds" or "waves". patternColor: its color as hex, or null for a soft one.
+  picture: the name of one of the user's own pictures, or "" for none.
+  strength: 0 to 100. How strongly the pattern or the picture shows. 30 is normal.
+- stickers: small pictures on the window, as a list. Each one is {"sticker": "<its name>", "x": 0 to 100, "y": 0 to 100, "size": 24 to 400, "tilt": -180 to 180, "move": "still", "float", "wiggle", "bounce" or "spin", "clear": 0 to 80, "behind": true or false}.
+  x and y are its place in percent of the window: 0, 0 is the top left corner, 100, 100 the bottom right corner. size is in points; 90 is normal. clear is how see-through it is; 0 is normal. behind: true puts it behind the panels and terminals, where it shows only through what is clear. A sticker always stays whole inside the window: at x 100 its right side touches the window's.
+  When you change stickers, give the whole list, with the ones that stay.
 
 Rules:
-- Change only what was asked. Leave every other field out of your answer.
+- Change only what was asked. Leave every other field out of your answer, inside sidebar, colors, terminal and the rest too: what you leave out stays as it is. Only lists are replaced whole.
+- Make each change big enough to see. When the user asks for another terminal color, change terminal.background clearly, and the terminal's other colors to fit it. A shade that looks the same as before is not a change.
 - When the app's colors change, change the terminal's colors too so they belong together, unless told not to.
 - Keep text easy to read: strong contrast between text and what is behind it.
-- A look can't move or hide parts of the window, add buttons or change words. Say so when asked."##;
+- Use only sticker and picture names from the lists you are given. When the user wants a character or a brand that is not there, use the closest ones and say in "say" that they can add their own picture under Stickers.
+- Stickers must not cover what people read: put them at the edges, a few at a time, at most 24, and let only one or two move. The right edge, with y from 14 to 84, is the best place. Keep them off the toolbar at the top, the command line at the bottom, and the side panel. They never get in the way of clicks.
+- When asked for a theme, like "pink and cute", use everything together: colors, terminal, icons, side panel, background pattern and a few stickers. Leave the side panel and the list on the side they are on, unless asked.
+- A look can't add buttons, change words, or move other parts of the window than the ones above. Say so when asked."##;
+
+/// The names of the app's places that have an icon on the side panel.
+const PLACES: [&str; 11] = ["search", "terminals", "ssh", "automations", "notes", "secrets", "sync", "account", "settings", "lock", "update"];
+/// The ones whose order may change.
+const ORDERED: [&str; 6] = ["search", "terminals", "ssh", "automations", "notes", "secrets"];
+/// The ones that may be hidden. The way to Settings always stays.
+const HIDEABLE: [&str; 6] = ["search", "automations", "notes", "secrets", "sync", "account"];
+/// Stickers one look may have.
+const MOST_STICKERS: usize = 24;
 
 // ---------------------------------------------------------------- colors
 
@@ -246,6 +287,144 @@ pub struct TerminalColors {
     pub ansi: Vec<Hex>,
 }
 
+/// The side panel: the bar of icons for the app's places.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Sidebar {
+    pub place: Place,
+    pub shape: SidebarShape,
+    pub size: SidebarSize,
+    /// Each place's name shows under its icon.
+    pub names: bool,
+    pub picked: Picked,
+    /// Its own color. None: glass, as other panels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<Hex>,
+    /// Colors of single icons, by place.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub icon_colors: BTreeMap<String, Hex>,
+    /// Stickers drawn in place of single icons, by place.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub icon_stickers: BTreeMap<String, String>,
+    /// The places from first to last. Ones left out come after.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hide: Vec<String>,
+}
+
+impl Default for Sidebar {
+    fn default() -> Self {
+        Self {
+            place: Place::Left,
+            shape: SidebarShape::Panel,
+            size: SidebarSize::Normal,
+            names: false,
+            picked: Picked::Soft,
+            color: None,
+            icon_colors: BTreeMap::new(),
+            icon_stickers: BTreeMap::new(),
+            order: Vec::new(),
+            hide: Vec::new(),
+        }
+    }
+}
+
+/// A few words, one of which a field holds.
+macro_rules! words {
+    ($(#[$doc:meta])* $name:ident { $first:ident, $($rest:ident),+ }) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        pub enum $name {
+            #[default]
+            $first,
+            $($rest),+
+        }
+    };
+}
+
+words!(
+    /// An edge of the window.
+    Place { Left, Right, Top, Bottom }
+);
+words!(SidebarShape { Panel, Floating, Bare });
+words!(SidebarSize { Normal, Small, Large });
+words!(
+    /// How the place in use is marked.
+    Picked { Soft, Accent, Edge }
+);
+words!(IconStyle { Line, Thin, Bold, Filled, Duotone });
+words!(ListSide { Left, Right });
+words!(Spacing { Normal, Tight, Roomy });
+words!(Pattern { None, Dots, Grid, Stripes, Checks, Hearts, Stars, Paws, Flowers, Clouds, Waves });
+words!(Move { Still, Float, Wiggle, Bounce, Spin });
+
+/// Every icon in the app.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Icons {
+    pub style: IconStyle,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<Hex>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Layout {
+    /// The side the list of tabs is on.
+    pub list: ListSide,
+    pub spacing: Spacing,
+}
+
+/// What is behind everything in the window.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Background {
+    /// Up to three colors that blend. None: made from the window's color.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub colors: Vec<Hex>,
+    pub pattern: Pattern,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pattern_color: Option<Hex>,
+    /// One of the user's own pictures, by name.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+    /// How strongly the pattern or the picture shows, 0 to 100.
+    pub strength: f32,
+}
+
+impl Default for Background {
+    fn default() -> Self {
+        Self { colors: Vec::new(), pattern: Pattern::None, pattern_color: None, picture: String::new(), strength: 30. }
+    }
+}
+
+/// A small picture on the window.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Sticker {
+    /// Its name: one Somme comes with, or a picture the user added.
+    pub sticker: String,
+    /// Its place, in percent of the room there is.
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub tilt: f32,
+    #[serde(rename = "move")]
+    pub motion: Move,
+    /// How see-through it is, 0 to 80.
+    pub clear: f32,
+    /// Behind the panels and terminals.
+    pub behind: bool,
+}
+
+impl Default for Sticker {
+    fn default() -> Self {
+        Self { sticker: String::new(), x: 100., y: 100., size: 90., tilt: 0., motion: Move::Still, clear: 0., behind: false }
+    }
+}
+
 /// One look.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -258,6 +437,14 @@ pub struct Look {
     pub glass: f32,
     /// How round corners are, in percent of Somme's own: 0 to 200.
     pub corners: f32,
+    /// How much of the window's background shows through terminals.
+    pub terminal_clear: f32,
+    pub sidebar: Sidebar,
+    pub icons: Icons,
+    pub layout: Layout,
+    pub background: Background,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stickers: Vec<Sticker>,
     /// The app's text size. Left out: as Settings has it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_size: Option<f32>,
@@ -286,6 +473,12 @@ impl Default for Look {
             terminal: TerminalColors::default(),
             glass: 50.,
             corners: 100.,
+            terminal_clear: 0.,
+            sidebar: Sidebar::default(),
+            icons: Icons::default(),
+            layout: Layout::default(),
+            background: Background::default(),
+            stickers: Vec::new(),
             text_size: None,
             terminal_text_size: None,
             line_spacing: None,
@@ -315,9 +508,32 @@ pub fn tidy(mut look: Look) -> (Look, Vec<String>) {
     look.text_size = look.text_size.map(|size| number(size, 12., 24., 0.5));
     look.terminal_text_size = look.terminal_text_size.map(|size| number(size, 8., 32., 0.5));
     look.line_spacing = look.line_spacing.map(|space| (number(space, 1., 2., 0.05) * 100.).round() / 100.);
+    look.terminal_clear = number(look.terminal_clear, 0., 70., 1.);
+    look.background.strength = if look.background.strength.is_finite() { number(look.background.strength, 0., 100., 1.) } else { 30. };
+    look.background.colors.truncate(3);
+    look.background.picture = plain_name(&look.background.picture);
+    let bar = &mut look.sidebar;
+    bar.icon_colors.retain(|place, _| PLACES.contains(&place.as_str()));
+    bar.icon_stickers = std::mem::take(&mut bar.icon_stickers)
+        .into_iter()
+        .map(|(place, sticker)| (place, plain_name(&sticker)))
+        .filter(|(place, sticker)| PLACES.contains(&place.as_str()) && !sticker.is_empty())
+        .collect();
+    only_known(&mut bar.order, &ORDERED);
+    only_known(&mut bar.hide, &HIDEABLE);
+    for sticker in &mut look.stickers {
+        sticker.sticker = plain_name(&sticker.sticker);
+        sticker.x = number(sticker.x, 0., 100., 0.1);
+        sticker.y = number(sticker.y, 0., 100., 0.1);
+        sticker.size = number(sticker.size, 24., 400., 1.);
+        sticker.tilt = number(sticker.tilt, -180., 180., 1.);
+        sticker.clear = number(sticker.clear, 0., 80., 1.);
+    }
+    look.stickers.retain(|sticker| !sticker.sticker.is_empty());
+    look.stickers.truncate(MOST_STICKERS);
     look.font = look.font.take().map(|font| font.chars().filter(|c| !c.is_control()).take(80).collect::<String>().trim().to_owned()).filter(|font| !font.is_empty());
 
-    let mut faint = false;
+    let (mut faint, mut strong) = (false, false);
     let mut fix = |color: &mut Hex, on: &[Hex], wanted: f64| {
         let fixed = readable(*color, on, wanted);
         faint |= fixed != *color;
@@ -330,12 +546,62 @@ pub fn tidy(mut look: Look) -> (Look, Vec<String>) {
     let grounds = [c.background, c.surface, c.raised];
     fix(&mut c.text, &grounds, READS);
     fix(&mut c.muted, &grounds[..2], READS);
-    fix(&mut c.on_accent, &[c.accent], READS);
+    fix(&mut c.on_accent, &[c.accent], BUTTON);
     // A main button the same color as the window is no button.
     if contrast(c.accent, c.background) < 1.5 {
         c.accent = readable(c.accent, &[c.background], SEEN);
-        c.on_accent = readable(c.on_accent, &[c.accent], READS);
+        c.on_accent = readable(c.on_accent, &[c.accent], BUTTON);
         notes.push("The accent was too close to the background. Somme made it stand out.".to_owned());
+    }
+    // Names and lists sit right on the window's background. A pattern and a
+    // picture lie over its colors, and a picture can be white or black
+    // anywhere.
+    let ground = &mut look.background;
+    let mut over: Vec<(Vec<Hex>, f64)> = Vec::new();
+    if !ground.picture.is_empty() {
+        over.push((vec![WHITE, BLACK], 0.55));
+    }
+    if ground.pattern != Pattern::None {
+        let plain = if look.dark { WHITE } else { BLACK };
+        over.push(ground.pattern_color.map_or((vec![plain], 0.22), |color| (vec![color], 0.5)));
+    }
+    // Each spot as it is, under the picture, under the pattern and under both.
+    let lit = |spots: &[Hex], strength: f32| -> Vec<Hex> {
+        over.iter().fold(spots.to_vec(), |mut all, (colors, most)| {
+            let part = f64::from(strength) / 100. * most;
+            let more: Vec<Hex> = all.iter().flat_map(|under| colors.iter().map(|color| mix(*under, *color, part))).collect();
+            all.extend(more);
+            all
+        })
+    };
+    let names_read = |spots: &[Hex], strength: f32| lit(spots, strength).iter().all(|back| contrast(c.text, *back) >= READS && contrast(c.muted, *back) >= SEEN);
+    // The colors are moved toward the window's own until names on them can
+    // be read, with room left for a calm pattern.
+    let calm = ground.strength.min(CALM);
+    for color in &mut ground.colors {
+        if !names_read(&[*color], calm) {
+            *color = (1..=20).map(|step| mix(*color, c.background, f64::from(step) / 20.)).find(|back| names_read(&[*back], calm)).unwrap_or(c.background);
+            strong = true;
+        }
+    }
+    let spots = if ground.colors.is_empty() { vec![c.background] } else { ground.colors.clone() };
+    while ground.strength > 0. && !names_read(&spots, ground.strength) {
+        ground.strength = (ground.strength - 1.).max(0.);
+        strong = true;
+    }
+    // All that can be right behind a name, an icon or a see-through terminal.
+    let behind = lit(&spots, ground.strength);
+    if let Some(color) = &mut look.icons.color {
+        fix(color, &[&grounds[..2], &behind].concat(), SEEN);
+    }
+    // Without a panel the icons sit right on the window.
+    let bar = match (look.sidebar.shape, look.sidebar.color) {
+        (SidebarShape::Bare, _) => behind.clone(),
+        (_, Some(color)) => vec![color],
+        (_, None) => [vec![c.surface], behind.clone()].concat(),
+    };
+    for color in look.sidebar.icon_colors.values_mut() {
+        fix(color, &bar, SEEN);
     }
 
     let t = &mut look.terminal;
@@ -343,8 +609,17 @@ pub fn tidy(mut look: Look) -> (Look, Vec<String>) {
     let dark = contrast(back, WHITE) >= contrast(back, BLACK);
     let mut text = t.text.unwrap_or(c.text);
     fix(&mut text, &[back], READS);
+    // What is behind a see-through terminal mixes into its background. It is
+    // only as clear as leaves its text readable on all of that.
+    let mixed = |clear: f32| -> Vec<Hex> { std::iter::once(back).chain(behind.iter().map(|under| mix(back, *under, f64::from(clear) / 100.))).collect() };
+    let asked = look.terminal_clear;
+    while look.terminal_clear > 0. && !mixed(look.terminal_clear).iter().all(|under| contrast(text, *under) >= READS) {
+        look.terminal_clear = (look.terminal_clear - 1.).max(0.);
+    }
+    let solid = look.terminal_clear < asked;
+    let backs = mixed(look.terminal_clear);
     let mut cursor = t.cursor.unwrap_or(c.accent);
-    fix(&mut cursor, &[back], SEEN);
+    fix(&mut cursor, &backs, SEEN);
     let mut selection = t.selection.unwrap_or_else(|| mix(back, c.accent, 0.35));
     // Picked text is still read on what marks it.
     if contrast(text, selection) < SEEN {
@@ -374,13 +649,13 @@ pub fn tidy(mut look: Look) -> (Look, Vec<String>) {
     for (ix, color) in t.ansi.iter_mut().enumerate() {
         match ix {
             // The colors programs write with.
-            1..=6 | 9..=14 => fix(color, &[back], READS),
+            1..=6 | 9..=14 => fix(color, &backs, READS),
             // The grey that comments and hints are written in.
-            8 => fix(color, &[back], SEEN),
+            8 => fix(color, &backs, SEEN),
             // White is text on a dark terminal, black on a light one. The
             // other of the two may sit close to the background.
-            7 | 15 if dark => fix(color, &[back], READS),
-            0 if !dark => fix(color, &[back], READS),
+            7 | 15 if dark => fix(color, &backs, READS),
+            0 if !dark => fix(color, &backs, READS),
             _ => {}
         }
     }
@@ -388,7 +663,32 @@ pub fn tidy(mut look: Look) -> (Look, Vec<String>) {
     if faint {
         notes.push("Some text was too faint to read. Somme made it stronger.".to_owned());
     }
+    if strong {
+        notes.push("The background was too strong to read on. Somme made it calmer.".to_owned());
+    }
+    if solid {
+        notes.push("The terminal was too see-through to read. Somme made it more solid.".to_owned());
+    }
     (look, notes)
+}
+
+/// A sticker's or a picture's name: a file's name without its folder, so no
+/// look can point anywhere else.
+fn plain_name(name: &str) -> String {
+    let name: String = name.trim().chars().filter(|c| !c.is_control()).take(80).collect();
+    if name.contains(['/', '\\', ':']) || name.starts_with('.') { String::new() } else { name }
+}
+
+/// Keeps the known names, each once.
+fn only_known(names: &mut Vec<String>, known: &[&str]) {
+    let mut seen = Vec::new();
+    names.retain(|name| {
+        let new = known.contains(&name.as_str()) && !seen.contains(name);
+        if new {
+            seen.push(name.clone());
+        }
+        new
+    });
 }
 
 /// Reads the looks kept in settings. They come from a model, from a file
@@ -423,26 +723,59 @@ fn merged(now: &Look, patch: &Value) -> Look {
         match value {
             // How a look came to be is not the file's to say.
             _ if key == "from" => {}
-            Value::Object(inner) if key == "colors" || key == "terminal" => {
+            Value::Object(inner) if matches!(key.as_str(), "colors" | "terminal" | "sidebar" | "icons" | "layout" | "background") => {
                 for (name, value) in inner {
-                    look = with(&look, &[key, name], value);
+                    match value {
+                        // One place's icon at a time.
+                        Value::Object(places) if matches!(name.as_str(), "iconColors" | "iconStickers") => {
+                            for (place, value) in places {
+                                look = with(&look, &[key, name, place], value);
+                            }
+                        }
+                        _ => look = with(&look, &[key, name], value),
+                    }
                 }
             }
+            // The list is given whole. A sticker that is wrong in one
+            // place keeps the rest.
+            Value::Array(items) if key == "stickers" => look.stickers = items.iter().take(MOST_STICKERS * 2).filter_map(sticker).collect(),
             _ => look = with(&look, &[key], value),
         }
     }
     look
 }
 
-fn with(look: &Look, path: &[&str], value: &Value) -> Look {
-    let Ok(mut json) = serde_json::to_value(look) else { return look.clone() };
-    let mut at = &mut json;
-    for key in path {
-        let Value::Object(fields) = at else { return look.clone() };
-        at = fields.entry((*key).to_owned()).or_insert(Value::Null);
+fn sticker(item: &Value) -> Option<Sticker> {
+    let mut read = Sticker::default();
+    for (key, value) in item.as_object()? {
+        if let Some(next) = changed(&read, &[key], value) {
+            read = next;
+        }
     }
-    *at = value.clone();
-    serde_json::from_value(json).unwrap_or_else(|_| look.clone())
+    (!read.sticker.is_empty()).then_some(read)
+}
+
+fn with(look: &Look, path: &[&str], value: &Value) -> Look {
+    changed(look, path, value).unwrap_or_else(|| look.clone())
+}
+
+/// `thing` with the field at `path` set to `value`, if it can hold it. Null
+/// takes the field away.
+fn changed<T: Serialize + serde::de::DeserializeOwned>(thing: &T, path: &[&str], value: &Value) -> Option<T> {
+    let mut json = serde_json::to_value(thing).ok()?;
+    let (last, folders) = path.split_last()?;
+    let mut at = &mut json;
+    for key in folders {
+        let Value::Object(fields) = at else { return None };
+        at = fields.entry((*key).to_owned()).or_insert_with(|| Value::Object(serde_json::Map::new()));
+    }
+    let Value::Object(fields) = at else { return None };
+    if value.is_null() {
+        fields.remove(*last);
+    } else {
+        fields.insert((*last).to_owned(), value.clone());
+    }
+    serde_json::from_value(json).ok()
 }
 
 /// Reads a look file. Gives the look, made safe, and what was fixed.
@@ -533,6 +866,77 @@ pub fn changes(before: &Look, after: &Look) -> Vec<Change> {
         };
         row("Corners", word.to_owned(), vec![]);
     }
+    if before.terminal_clear != after.terminal_clear {
+        row("Terminal", if after.terminal_clear == 0. { "Solid".to_owned() } else { format!("{:.0}% see-through", after.terminal_clear) }, vec![]);
+    }
+    if before.sidebar != after.sidebar {
+        let (b, a) = (&before.sidebar, &after.sidebar);
+        let mut said = Vec::new();
+        if b.place != a.place {
+            said.push(match a.place {
+                Place::Left => "Left",
+                Place::Right => "Right",
+                Place::Top => "Top",
+                Place::Bottom => "Bottom",
+            });
+        }
+        if b.shape != a.shape {
+            said.push(match a.shape {
+                SidebarShape::Panel => "Full panel",
+                SidebarShape::Floating => "Floating",
+                SidebarShape::Bare => "No panel",
+            });
+        }
+        if b.size != a.size {
+            said.push(match a.size {
+                SidebarSize::Small => "Small",
+                SidebarSize::Normal => "Normal size",
+                SidebarSize::Large => "Large",
+            });
+        }
+        if b.names != a.names {
+            said.push(if a.names { "With names" } else { "No names" });
+        }
+        let colors = if b.color != a.color || b.icon_colors != a.icon_colors { a.color.into_iter().chain(a.icon_colors.values().copied()).take(5).collect() } else { vec![] };
+        let other = said.is_empty() && colors.is_empty();
+        row("Side panel", if other { "Changed".to_owned() } else { said.join(", ") }, colors);
+    }
+    if before.icons != after.icons {
+        let style = match after.icons.style {
+            IconStyle::Thin => "Thin",
+            IconStyle::Line => "Lines",
+            IconStyle::Bold => "Bold",
+            IconStyle::Filled => "Filled",
+            IconStyle::Duotone => "Two shades",
+        };
+        row("Icons", style.to_owned(), after.icons.color.into_iter().collect());
+    }
+    if before.layout.list != after.layout.list {
+        row("List of tabs", if after.layout.list == ListSide::Left { "Left" } else { "Right" }.to_owned(), vec![]);
+    }
+    if before.layout.spacing != after.layout.spacing {
+        let word = match after.layout.spacing {
+            Spacing::Tight => "Tight",
+            Spacing::Normal => "Normal",
+            Spacing::Roomy => "Roomy",
+        };
+        row("Spacing", word.to_owned(), vec![]);
+    }
+    if before.background != after.background {
+        let a = &after.background;
+        let word = if !a.picture.is_empty() {
+            "Your picture".to_owned()
+        } else if a.pattern == Pattern::None {
+            if a.colors.is_empty() { "Plain".to_owned() } else { String::new() }
+        } else {
+            format!("{:?}", a.pattern)
+        };
+        row("Background", word, a.colors.iter().copied().chain(a.pattern_color).collect());
+    }
+    if before.stickers != after.stickers {
+        let count = after.stickers.len();
+        row("Stickers", if count == 0 { "None".to_owned() } else { count.to_string() }, vec![]);
+    }
     let size = |size: f32| if size.fract() == 0. { format!("{size:.0}") } else { format!("{size}") };
     if let Some(now) = after.text_size.filter(|now| before.text_size != Some(*now)) {
         row("Text size", size(now), vec![]);
@@ -584,9 +988,41 @@ pub fn ready(settings: &Settings, saved: &SavedKeys) -> Option<String> {
     (ai::is_ready(provider, saved) && !model.is_empty()).then_some(model)
 }
 
+/// The stickers and pictures a look may use, by name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Art {
+    /// The stickers Somme comes with.
+    pub stickers: Vec<String>,
+    /// The pictures the user added.
+    pub own: Vec<String>,
+}
+
+impl Art {
+    /// As the model is told them.
+    fn said(&self) -> String {
+        let names = |names: &[String]| if names.is_empty() { "none".to_owned() } else { names.iter().take(400).cloned().collect::<Vec<_>>().join(", ") };
+        format!("Stickers there are: {}.\nThe user's own pictures, for stickers and the background: {}.", names(&self.stickers), names(&self.own))
+    }
+
+    /// Takes stickers and pictures out of `look` that `before` did not have
+    /// and that there are none of. Gives how many.
+    fn only_known(&self, look: &mut Look, before: &Look) -> usize {
+        let was = |name: &String| before.stickers.iter().any(|kept| kept.sticker == *name) || before.sidebar.icon_stickers.values().any(|kept| kept == name) || before.background.picture == *name;
+        let known = |name: &String| self.stickers.contains(name) || self.own.contains(name) || was(name);
+        let count = |look: &Look| look.stickers.len() + look.sidebar.icon_stickers.len() + usize::from(!look.background.picture.is_empty());
+        let all = count(look);
+        look.stickers.retain(|sticker| known(&sticker.sticker));
+        look.sidebar.icon_stickers.retain(|_, sticker| known(sticker));
+        if !known(&look.background.picture) {
+            look.background.picture.clear();
+        }
+        all - count(look)
+    }
+}
+
 /// Asks the model to change `now` as `said` wants. Nothing is saved: the
 /// answer is a look to try.
-pub async fn chat(services: &Services, settings: &Settings, now: &Look, before: &[Turn], said: &str) -> Result<Reply, String> {
+pub async fn chat(services: &Services, settings: &Settings, now: &Look, before: &[Turn], said: &str, art: &Art) -> Result<Reply, String> {
     let said = said.trim();
     if said.is_empty() {
         return Err("Say what to change.".into());
@@ -614,7 +1050,7 @@ pub async fn chat(services: &Services, settings: &Settings, now: &Look, before: 
     }
     // The file is given without how it came to be: that is Somme's note.
     let file = serde_json::to_string(&Look { from: String::new(), ..now.clone() }).map_err(|err| err.to_string())?;
-    messages.push(Message::user(format!("The look now:\n{file}\n\nWhat I want: {}", clients.cleaner.clean(said))));
+    messages.push(Message::user(format!("The look now:\n{file}\n\n{}\n\nWhat I want: {}", clients.cleaner.clean(&art.said()), clients.cleaner.clean(said))));
     let request = ChatRequest { messages, temperature: Some(0.4), max_tokens: Some(MAX_TOKENS), effort: Some(Effort::Low), ..ChatRequest::default() };
     let answer = llm.chat(&request).await.map_err(|err| err.to_string())?;
     let Some((say, patch)) = read_reply(&answer.text) else {
@@ -624,7 +1060,10 @@ pub async fn chat(services: &Services, settings: &Settings, now: &Look, before: 
     let Some(patch) = patch else {
         return Ok(Reply { say: if say.is_empty() { "Nothing changed.".to_owned() } else { say }, model, ..Reply::default() });
     };
-    let (mut look, notes) = tidy(merged(&now, &patch));
+    let (mut look, mut notes) = tidy(merged(&now, &patch));
+    if art.only_known(&mut look, &now) > 0 {
+        notes.push("The model named a sticker Somme does not have. It was left out.".to_owned());
+    }
     look.from = "chat".to_owned();
     let changes = changes(&now, &look);
     if changes.is_empty() {
@@ -647,7 +1086,7 @@ fn read_reply(reply: &str) -> Option<(String, Option<Value>)> {
     let say = value.get("say").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
     let look = value.get("look").filter(|look| look.as_object().is_some_and(|fields| !fields.is_empty())).cloned();
     // Some models send the look itself, not wrapped.
-    let bare = look.is_none() && say.is_empty() && ["colors", "terminal", "glass", "corners", "textSize"].iter().any(|key| value.get(key).is_some());
+    let bare = look.is_none() && say.is_empty() && ["colors", "terminal", "glass", "corners", "textSize", "sidebar", "icons", "layout", "background", "stickers"].iter().any(|key| value.get(key).is_some());
     if look.is_none() && say.is_empty() && !bare {
         return None;
     }
@@ -880,5 +1319,141 @@ mod tests {
         assert!(std::ptr::eq(theme, terminal_theme(&look)));
         look.terminal.background = Some(hex("#000000"));
         assert_eq!(colors::pack(terminal_theme(&look).background), 0);
+    }
+
+    #[test]
+    fn the_side_panel_icons_and_layout_change_piece_by_piece() {
+        let (now, _) = tidy(Look::default());
+        let patch = json!({
+            "sidebar": { "place": "bottom", "shape": "floating", "size": "huge", "names": true, "color": "#ffd6e7",
+                "iconColors": { "terminals": "#ff2e88", "nowhere": "#ffffff", "notes": "pink" },
+                "iconStickers": { "notes": "strawberry", "ssh": "../../secret" },
+                "order": ["notes", "terminals", "notes", "moon"], "hide": ["settings", "secrets"] },
+            "icons": { "style": "filled", "color": "#ff7ab6" },
+            "layout": { "list": "right", "spacing": "roomy" },
+            "terminalClear": 400,
+        });
+        let (look, _) = tidy(merged(&now, &patch));
+        let bar = &look.sidebar;
+        assert_eq!((bar.place, bar.shape, bar.size, bar.names), (Place::Bottom, SidebarShape::Floating, SidebarSize::Normal, true));
+        assert_eq!(bar.icon_colors.keys().collect::<Vec<_>>(), ["terminals"]);
+        assert!(contrast(bar.icon_colors["terminals"], bar.color.unwrap()) >= SEEN, "an icon is seen on the panel's own color");
+        assert_eq!(bar.icon_stickers.iter().map(|(place, name)| (place.as_str(), name.as_str())).collect::<Vec<_>>(), [("notes", "strawberry")]);
+        assert_eq!(bar.order, ["notes", "terminals"]);
+        assert_eq!(bar.hide, ["secrets"], "the way to Settings always stays");
+        assert_eq!((look.icons.style, look.layout.list, look.layout.spacing), (IconStyle::Filled, ListSide::Right, Spacing::Roomy));
+        assert_eq!(look.terminal_clear, 70.);
+        // The next answer changes one thing and leaves the rest. Null puts
+        // a color back.
+        let patch = json!({ "sidebar": { "place": "left", "color": null, "iconStickers": { "notes": null, "ssh": "kitty" } }, "icons": { "color": null } });
+        let (next, _) = tidy(merged(&look, &patch));
+        assert_eq!((next.sidebar.place, next.sidebar.shape, next.sidebar.color, next.icons.color), (Place::Left, SidebarShape::Floating, None, None));
+        assert_eq!(next.sidebar.icon_stickers.iter().map(|(place, name)| (place.as_str(), name.as_str())).collect::<Vec<_>>(), [("ssh", "kitty")]);
+        assert_eq!(next.icons.style, IconStyle::Filled);
+        // And it goes to a file and back whole.
+        assert_eq!(read_file(&file_text(&next)).unwrap().0, Look { from: "file".into(), ..next });
+    }
+
+    #[test]
+    fn stickers_are_read_one_by_one() {
+        let patch = json!({ "stickers": [
+            { "sticker": "kitty", "x": 140, "y": -3, "size": 9000, "tilt": 12, "move": "wiggle", "behind": true },
+            { "sticker": "ribbon", "x": "left", "move": "fly" },
+            { "x": 5 },
+            { "sticker": "/etc/passwd" },
+            { "sticker": "C:\\x.png" },
+            7
+        ] });
+        let (look, _) = tidy(merged(&Look::default(), &patch));
+        assert_eq!(look.stickers.len(), 2);
+        assert_eq!(look.stickers[0], Sticker { sticker: "kitty".into(), x: 100., y: 0., size: 400., tilt: 12., motion: Move::Wiggle, clear: 0., behind: true });
+        assert_eq!(look.stickers[1], Sticker { sticker: "ribbon".into(), ..Sticker::default() });
+        let many: Vec<Value> = (0..60).map(|_| json!({ "sticker": "star" })).collect();
+        assert_eq!(tidy(merged(&look, &json!({ "stickers": many }))).0.stickers.len(), MOST_STICKERS);
+        assert!(merged(&look, &json!({ "stickers": [] })).stickers.is_empty());
+
+        // A sticker there is none of is left out, but one that was there,
+        // from another computer, stays.
+        let art = Art { stickers: vec!["star".into()], own: vec!["me".into()] };
+        let mut next = look.clone();
+        next.stickers.extend(["star", "me", "hello"].map(|name| Sticker { sticker: name.into(), ..Sticker::default() }));
+        next.background.picture = "beach".into();
+        assert_eq!(art.only_known(&mut next, &look), 2);
+        assert_eq!(next.stickers.iter().map(|one| one.sticker.as_str()).collect::<Vec<_>>(), ["kitty", "ribbon", "star", "me"]);
+        assert!(next.background.picture.is_empty());
+    }
+
+    #[test]
+    fn a_background_never_hides_the_names_on_it() {
+        let patch = json!({ "background": { "colors": ["#ffffff", "#ff66aa", "#101010", "#123456"], "pattern": "hearts", "strength": 250 } });
+        let (look, notes) = tidy(merged(&Look::default(), &patch));
+        assert_eq!(look.background.colors.len(), 3);
+        for color in &look.background.colors {
+            assert!(contrast(look.colors.text, *color) >= READS && contrast(look.colors.muted, *color) >= SEEN, "{color:?}");
+        }
+        assert_eq!(look.background.pattern, Pattern::Hearts);
+        assert!(look.background.strength >= CALM, "the hearts are still seen: {}", look.background.strength);
+        assert_eq!(notes, ["The background was too strong to read on. Somme made it calmer."]);
+        let words: Vec<(String, String)> = changes(&Look::default(), &look).into_iter().map(|row| (row.what, row.now)).collect();
+        assert!(words.contains(&("Background".into(), "Hearts".into())), "{words:?}");
+    }
+
+    #[test]
+    fn a_pattern_or_a_picture_leaves_names_readable() {
+        // White squares on a dark window, as strong as they go.
+        let patch = json!({ "background": { "pattern": "checks", "patternColor": "#ffffff", "strength": 100 } });
+        let (look, notes) = tidy(merged(&Look::default(), &patch));
+        let c = &look.colors;
+        assert!(look.background.strength > 10. && look.background.strength < 100., "{}", look.background.strength);
+        let square = mix(c.background, WHITE, f64::from(look.background.strength) / 100. * 0.5);
+        assert!(contrast(c.text, square) >= READS && contrast(c.muted, square) >= SEEN);
+        assert_eq!(notes, ["The background was too strong to read on. Somme made it calmer."]);
+        // A picture can be white anywhere.
+        let (look, _) = tidy(merged(&Look::default(), &json!({ "background": { "picture": "beach", "strength": 100 } })));
+        let bright = mix(look.colors.background, WHITE, f64::from(look.background.strength) / 100. * 0.55);
+        assert!(look.background.strength > 10. && contrast(look.colors.muted, bright) >= SEEN);
+        // A calm one stays as it was asked for.
+        let (look, notes) = tidy(merged(&Look::default(), &json!({ "background": { "pattern": "hearts", "strength": 60 } })));
+        assert!(look.background.strength == 60. && notes.is_empty());
+    }
+
+    #[test]
+    fn a_see_through_terminal_can_be_read() {
+        // A dark terminal on a white window.
+        let patch = json!({
+            "colors": { "background": "#ffffff", "surface": "#f6f6f8", "raised": "#ffffff", "text": "#1d1d1f", "muted": "#5f5f66" },
+            "terminal": { "background": "#1e1f22", "text": "#f5f5f7" },
+            "terminalClear": 70
+        });
+        let (look, notes) = tidy(merged(&Look::default(), &patch));
+        assert!(look.terminal_clear > 0. && look.terminal_clear < 50., "{}", look.terminal_clear);
+        let under = mix(hex("#1e1f22"), WHITE, f64::from(look.terminal_clear) / 100.);
+        assert!(contrast(look.terminal.text.unwrap(), under) >= READS);
+        for ix in [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15] {
+            assert!(contrast(look.terminal.ansi[ix], under) >= READS, "ansi {ix}");
+        }
+        assert!(notes.contains(&"The terminal was too see-through to read. Somme made it more solid.".to_owned()), "{notes:?}");
+        // On a dark window it can be as clear as asked.
+        let (look, notes) = tidy(merged(&Look::default(), &json!({ "terminalClear": 60 })));
+        assert!(look.terminal_clear == 60. && notes.is_empty(), "{} {notes:?}", look.terminal_clear);
+    }
+
+    #[test]
+    fn icons_without_a_panel_are_seen_on_the_window() {
+        let patch = json!({
+            "colors": { "background": "#949494", "surface": "#ffffff", "raised": "#ffffff", "text": "#000000", "muted": "#111111" },
+            "sidebar": { "shape": "bare", "iconColors": { "settings": "#949494" } }
+        });
+        let (look, _) = tidy(merged(&Look::default(), &patch));
+        assert!(contrast(look.sidebar.icon_colors["settings"], look.colors.background) >= SEEN);
+    }
+
+    #[test]
+    fn a_look_from_an_older_somme_is_as_it_was() {
+        let old = json!([{ "name": "Warm Clay", "dark": true, "colors": { "accent": "#d97757" }, "glass": 75.0, "corners": 100.0, "from": "chat" }]);
+        let settings: Settings = serde_json::from_value(json!({ "looks": old })).expect("read");
+        let look = &settings.looks[0];
+        assert_eq!((look.sidebar.clone(), look.icons.clone(), look.layout.clone(), look.background.clone()), Default::default());
+        assert!(look.stickers.is_empty() && look.terminal_clear == 0.);
     }
 }

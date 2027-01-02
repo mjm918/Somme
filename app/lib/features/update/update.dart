@@ -10,6 +10,7 @@ import '../../shell/app_shell.dart' show confirm;
 import '../../src/rust/api/app.dart' as api;
 import '../../src/rust/api/update.dart' as up;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/menu.dart';
 import '../files/files_page.dart' show sizeText;
@@ -154,10 +155,12 @@ class UpdateRow extends StatelessWidget {
           curve: Motion.smooth,
           alignment: Alignment.bottomCenter,
           child: shown == null
-              ? const SizedBox(width: 36)
+              ? SizedBox(width: t.dress.sidebar.across ? 0 : 36)
               : Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
+                  padding: t.dress.sidebar.across ? const EdgeInsets.only(right: 2) : const EdgeInsets.only(bottom: 2),
                   child: SidebarRow(
+                    place: 'update',
+                    short: 'Update',
                     icon: LucideIcons300.circleArrowDown,
                     label: 'Update to ${shown.version}',
                     hint: updates.ready
@@ -241,7 +244,7 @@ class _UpdateSheet extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(LucideIcons300.circleArrowDown, size: 24, color: t.accentText),
+                  AppIcon(LucideIcons300.circleArrowDown, size: 24, color: t.accentText),
                   const SizedBox(width: 11),
                   Expanded(
                     child: Column(
@@ -336,7 +339,7 @@ class _Told extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, size: 24, color: t.accentText),
+              AppIcon(icon, size: 24, color: t.accentText),
               const SizedBox(width: 11),
               Expanded(
                 child: Column(

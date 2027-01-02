@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 import '../../core/core.dart';
 import '../../src/rust/api/notes.dart' as rs;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/pressable.dart';
 import 'note_card.dart';
 import 'notes_model.dart';
@@ -284,7 +285,7 @@ class NoteSwatch extends StatelessWidget {
             shape: BoxShape.circle,
             border: Border.all(color: on ? t.tx : (plain ? t.line2 : t.line), width: on ? 2 : 1),
           ),
-          child: plain ? Icon(LucideIcons300.ban, size: 9, color: t.t3) : null,
+          child: plain ? AppIcon(LucideIcons300.ban, size: 9, color: t.t3) : null,
         ),
       ),
     );

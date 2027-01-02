@@ -7,6 +7,7 @@ import '../../src/rust/api/data.dart' as data;
 import '../../src/rust/api/terminal.dart' as rs;
 import '../../theme/app_themes.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/pressable.dart';
@@ -181,7 +182,7 @@ class _SidePanelState extends State<SidePanel> {
                 height: 28,
                 radius: 8,
                 fontSize: 12.5,
-                leading: Icon(LucideIcons300.search, size: 13, color: t.t3),
+                leading: AppIcon(LucideIcons300.search, size: 13, color: t.t3),
                 padding: const EdgeInsets.only(left: 9, right: 4),
               ),
             ),
@@ -208,7 +209,7 @@ class _SidePanelState extends State<SidePanel> {
                             decoration: BoxDecoration(color: st.hovered ? t.f2 : t.f2.withValues(alpha: 0), borderRadius: rounded(7)),
                             child: Row(
                               children: [
-                                Icon(LucideIcons300.squareCode, size: 14, color: t.t3),
+                                AppIcon(LucideIcons300.squareCode, size: 14, color: t.t3),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Column(
@@ -302,7 +303,7 @@ class _SidePanelState extends State<SidePanel> {
                             decoration: BoxDecoration(color: st.hovered ? t.f2 : t.f2.withValues(alpha: 0), borderRadius: rounded(7)),
                             child: Row(
                               children: [
-                                Icon(LucideIcons300.clock, size: 14, color: t.t3),
+                                AppIcon(LucideIcons300.clock, size: 14, color: t.t3),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Column(

@@ -8113,12 +8113,20 @@ fn wire__crate__api__looks__look_chat_impl(
             let api_now = <String>::sse_decode(&mut deserializer);
             let api_said = <String>::sse_decode(&mut deserializer);
             let api_before = <Vec<crate::api::looks::LookTurn>>::sse_decode(&mut deserializer);
+            let api_stickers = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_own = <Vec<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, crate::api::app::ApiError>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::looks::look_chat(api_now, api_said, api_before).await?;
+                        let output_ok = crate::api::looks::look_chat(
+                            api_now,
+                            api_said,
+                            api_before,
+                            api_stickers,
+                            api_own,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,

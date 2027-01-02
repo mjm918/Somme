@@ -13,6 +13,7 @@ import '../../core/core.dart';
 import '../../platform/platform_info.dart' as os;
 import '../../src/rust/api/editor.dart' as ed;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/menu.dart';
 import '../../widgets/pressable.dart';
@@ -275,7 +276,7 @@ class _FileTab extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(file.scratch ? LucideIcons300.filePen : LucideIcons300.fileCode, size: 13, color: active ? t.accentText : t.t3),
+                      AppIcon(file.scratch ? LucideIcons300.filePen : LucideIcons300.fileCode, size: 13, color: active ? t.accentText : t.t3),
                       const SizedBox(width: 6),
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 180),
@@ -313,7 +314,7 @@ class _FileTab extends StatelessWidget {
                                     duration: Motion.fast,
                                     curve: Motion.smooth,
                                     decoration: BoxDecoration(color: c.hovered ? t.f3 : t.f3.withValues(alpha: 0), borderRadius: rounded(5)),
-                                    child: Icon(LucideIcons300.x, size: 11, color: c.hovered ? t.tx : t.t3),
+                                    child: AppIcon(LucideIcons300.x, size: 11, color: c.hovered ? t.tx : t.t3),
                                   ),
                                 ),
                               ),
@@ -422,7 +423,7 @@ class _JqResults extends StatelessWidget {
               padding: const EdgeInsets.only(left: 11, right: 6),
               child: Row(
                 children: [
-                  Icon(LucideIcons300.braces, size: 12, color: t.t3),
+                  AppIcon(LucideIcons300.braces, size: 12, color: t.t3),
                   const SizedBox(width: 7),
                   Text('jq results', style: t.label),
                   const SizedBox(width: 10),

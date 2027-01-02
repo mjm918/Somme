@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/tokens.dart';
+import 'app_icon.dart';
 import 'menu.dart';
 import 'pressable.dart';
 import 'surfaces.dart';
@@ -105,7 +106,7 @@ class WPick<T> extends StatelessWidget {
                 children: [
                   Flexible(child: words),
                   const SizedBox(width: 3),
-                  Icon(Icons.unfold_more_rounded, size: 13, color: t.t3),
+                  AppIcon(Icons.unfold_more_rounded, size: 13, color: t.t3),
                 ],
               ),
             );
@@ -123,7 +124,7 @@ class WPick<T> extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(child: words),
-                Icon(Icons.unfold_more_rounded, size: 15, color: t.t2),
+                AppIcon(Icons.unfold_more_rounded, size: 15, color: t.t2),
               ],
             ),
           );
@@ -337,7 +338,7 @@ class _PickListState<T> extends State<_PickList<T>> {
           padding: const EdgeInsets.fromLTRB(11, 9, 11, 8),
           child: Row(
             children: [
-              Icon(Icons.search_rounded, size: 15, color: t.t3),
+              AppIcon(Icons.search_rounded, size: 15, color: t.t3),
               const SizedBox(width: 7),
               Expanded(
                 child: TextField(
@@ -412,7 +413,7 @@ class _PickListState<T> extends State<_PickList<T>> {
                               style: TextStyle(fontSize: 13 * t.uiScale, height: 1.2, color: on ? t.onAccent : t.tx),
                             ),
                           ),
-                          if (pick.value == widget.value) Icon(Icons.check_rounded, size: 14, color: on ? t.onAccent : t.accentText),
+                          if (pick.value == widget.value) AppIcon(Icons.check_rounded, size: 14, tint: !on, color: on ? t.onAccent : t.accentText),
                         ],
                       ),
                     ),

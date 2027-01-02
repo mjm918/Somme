@@ -19,6 +19,7 @@ import '../../platform/platform_info.dart' as os;
 import '../../src/rust/api/terminal.dart' as rs;
 import '../../src/rust/api/voice.dart' as vo;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/menu.dart';
 import '../../widgets/motion.dart';
@@ -2227,6 +2228,9 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
         final f = term.frame;
         if (theme == null) return const SizedBox.expand();
         final pane = Pane(theme);
+        // Only with the look's own colors, which were checked to be readable
+        // on what is behind them.
+        final clear = core.settings.trial != null || core.settings.flag('terminalMatchesTheme') ? tk.dress.terminalClear : 0.0;
         final m = _metrics(context);
         final covered = f == null || f.status == rs.StatusKind.connecting || f.status == rs.StatusKind.failed;
         return DropTarget(
@@ -2243,10 +2247,13 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
               Container(
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
-                  color: pane.bg,
+                  // A look can let the window's background through.
+                  color: pane.bg.withValues(alpha: 1 - clear),
                   borderRadius: rounded(12),
                   border: Border.all(color: _paned && widget.active ? tk.accent.withValues(alpha: .55) : tk.cardRim, width: _paned && widget.active ? 1 : .5),
-                  boxShadow: tk.dark
+                  boxShadow: clear > 0
+                      ? null
+                      : tk.dark
                       ? const [BoxShadow(color: Color(0x33000000), blurRadius: 18, offset: Offset(0, 6))]
                       : const [BoxShadow(color: Color(0x12000000), blurRadius: 18, offset: Offset(0, 6))],
                 ),
@@ -2595,7 +2602,7 @@ class _TerminalViewState extends State<TerminalView> with TextInputClient {
                                   // With administrator rights the mark is root's #.
                                   child: asking
                                       ? FilledIcon(FilledShape.spark, size: 13, color: pane.accent)
-                                      : Icon(
+                                      : AppIcon(
                                           term.admin ? LucideIcons300.hash : LucideIcons300.chevronRight,
                                           size: 13,
                                           color: _boxFocus.hasFocus ? pane.accent : pane.faint,
@@ -2878,7 +2885,7 @@ class _FindBar extends StatelessWidget {
           width: 24,
           height: 24,
           decoration: BoxDecoration(color: s.hovered && onTap != null ? pane.fill2 : const Color(0x00000000), borderRadius: BorderRadius.circular(6)),
-          child: Icon(icon, size: 14, color: onTap == null ? pane.faint.withValues(alpha: .5) : pane.dim),
+          child: AppIcon(icon, size: 14, color: onTap == null ? pane.faint.withValues(alpha: .5) : pane.dim),
         ),
       ),
     );
@@ -2896,7 +2903,7 @@ class _FindBar extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(LucideIcons300.search, size: 13, color: pane.faint),
+            AppIcon(LucideIcons300.search, size: 13, color: pane.faint),
             const SizedBox(width: 7),
             SizedBox(
               width: 190,
@@ -3032,7 +3039,7 @@ class _HistoryList extends StatelessWidget {
                         ),
                         child: Row(
                           children: [
-                            Icon(LucideIcons300.squareTerminal, size: 13, color: pane.faint),
+                            AppIcon(LucideIcons300.squareTerminal, size: 13, color: pane.faint),
                             const SizedBox(width: 7),
                             Expanded(
                               child: Text(lines.length > 1 ? '${lines.first} …' : past.command, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -3130,7 +3137,7 @@ class _ChoiceList extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          Icon(
+                          AppIcon(
                             c.recent ? LucideIcons300.history : (c.dir ? LucideIcons300.folder : LucideIcons300.chevronRight),
                             size: 13,
                             color: c.dir ? pane.accent : pane.faint,
@@ -3199,7 +3206,7 @@ class _PromptLine extends StatelessWidget {
       final row = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 12, color: on ? pane.accent : pane.faint),
+          AppIcon(icon, size: 12, color: on ? pane.accent : pane.faint),
           const SizedBox(width: 5),
           Flexible(
             child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
@@ -3247,7 +3254,7 @@ class _PromptLine extends StatelessWidget {
                         curve: Motion.smooth,
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                         decoration: BoxDecoration(color: treeOn ? pane.fill2 : (s.hovered ? pane.fill : const Color(0x00000000)), borderRadius: rounded(6)),
-                        child: Icon(LucideIcons300.folderTree, size: 12, color: treeOn ? pane.accent : pane.faint),
+                        child: AppIcon(LucideIcons300.folderTree, size: 12, color: treeOn ? pane.accent : pane.faint),
                       ),
                     ),
                   ),
@@ -3272,7 +3279,7 @@ class _PromptLine extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(LucideIcons300.fileDiff, size: 12, color: pane.faint),
+                              AppIcon(LucideIcons300.fileDiff, size: 12, color: pane.faint),
                               const SizedBox(width: 5),
                               Text('${git.files}', style: style),
                               const SizedBox(width: 6),
@@ -3326,7 +3333,7 @@ class _PaneBar extends StatelessWidget {
           width: 20,
           height: 20,
           decoration: BoxDecoration(color: s.hovered ? pane.fg.withValues(alpha: .10) : const Color(0x00000000), borderRadius: BorderRadius.circular(5)),
-          child: Icon(icon, size: 12, color: s.hovered ? pane.fg : pane.dim),
+          child: AppIcon(icon, size: 12, color: s.hovered ? pane.fg : pane.dim),
         ),
       ),
     );
@@ -3344,7 +3351,7 @@ class _PaneBar extends StatelessWidget {
             if (tab.broadcast) ...[
               Tooltip(
                 message: 'What you type goes to every pane',
-                child: Icon(LucideIcons300.radioTower, size: 12, color: pane.warn),
+                child: AppIcon(LucideIcons300.radioTower, size: 12, color: pane.warn),
               ),
               const SizedBox(width: 7),
             ],
@@ -3460,7 +3467,7 @@ class _PickPanel extends StatelessWidget {
               child: Row(
                 children: [
                   const SizedBox(width: 11),
-                  Icon(footIcon, size: 13, color: pane.faint),
+                  AppIcon(footIcon, size: 13, color: pane.faint),
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
@@ -3509,7 +3516,7 @@ class _PickPanel extends StatelessWidget {
                           decoration: BoxDecoration(color: i == at ? pane.accent.withValues(alpha: .26) : const Color(0x00000000), borderRadius: rounded(6)),
                           child: Row(
                             children: [
-                              Icon(icon, size: 13, color: color),
+                              AppIcon(icon, size: 13, color: color),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
@@ -3728,7 +3735,7 @@ class _MiniButtonState extends State<_MiniButton> {
             height: 18,
             margin: const EdgeInsets.only(left: 2),
             decoration: BoxDecoration(color: _hover ? widget.hover : widget.hover.withValues(alpha: 0), borderRadius: rounded(5)),
-            child: Icon(widget.icon, size: 12, color: widget.color),
+            child: AppIcon(widget.icon, size: 12, color: widget.color),
           ),
         ),
       ),
@@ -3794,7 +3801,7 @@ class _StatusCover extends StatelessWidget {
                 width: 46,
                 height: 46,
                 decoration: BoxDecoration(color: pane.fill2, borderRadius: rounded(13)),
-                child: Icon(failed ? LucideIcons300.unplug : LucideIcons300.server, size: 21, color: failed ? pane.bad : pane.dim),
+                child: AppIcon(failed ? LucideIcons300.unplug : LucideIcons300.server, size: 21, color: failed ? pane.bad : pane.dim),
               ).pop(origin: Alignment.center),
               const SizedBox(height: 14),
               Text(label, style: t.title.copyWith(color: pane.fg)).rise(1),
@@ -3893,7 +3900,7 @@ class _SizedForState extends State<_SizedFor> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(LucideIcons300.monitorSmartphone, size: 13, color: t.t2),
+                            AppIcon(LucideIcons300.monitorSmartphone, size: 13, color: t.t2),
                             const SizedBox(width: 7),
                             ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 180),
@@ -3934,7 +3941,7 @@ class _ClosedBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(_padX, 8, 10, 8),
       child: Row(
         children: [
-          Icon(LucideIcons300.circleOff, size: 13, color: pane.faint),
+          AppIcon(LucideIcons300.circleOff, size: 13, color: pane.faint),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -3981,8 +3988,8 @@ class _PaneNotes extends StatelessWidget {
                       children: [
                         switch (note.state) {
                           NoteState.busy => const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 1.6)),
-                          NoteState.done => Icon(LucideIcons300.circleCheck, size: 14, color: t.ok),
-                          NoteState.failed => Icon(LucideIcons300.triangleAlert, size: 14, color: t.bad),
+                          NoteState.done => AppIcon(LucideIcons300.circleCheck, size: 14, color: t.ok),
+                          NoteState.failed => AppIcon(LucideIcons300.triangleAlert, size: 14, color: t.bad),
                         },
                         const SizedBox(width: 8),
                         Flexible(

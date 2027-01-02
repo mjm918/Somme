@@ -6,6 +6,7 @@ import '../../core/core.dart';
 import '../../src/rust/api/automations.dart' as au;
 import '../../src/rust/api/data.dart' as data;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/pick_menu.dart';
@@ -99,7 +100,7 @@ class _Heading extends StatelessWidget {
       height: 26,
       child: Row(
         children: [
-          Icon(icon, size: 15, color: t.t2),
+          AppIcon(icon, size: 15, color: t.t2),
           const SizedBox(width: 8),
           Expanded(child: Text(title, style: t.bodyStrong)),
           ?trailing,
@@ -203,7 +204,7 @@ class _Warning extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Icon(LucideIcons300.info, size: 13, color: t.warn),
+            child: AppIcon(LucideIcons300.info, size: 13, color: t.warn),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -430,7 +431,7 @@ class _StartFormState extends State<_StartForm> {
                   if (scope.approved)
                     Row(
                       children: [
-                        Icon(LucideIcons300.shieldCheck, size: 12, color: t.ok),
+                        AppIcon(LucideIcons300.shieldCheck, size: 12, color: t.ok),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text('You approved this. Runs that go outside it are stopped.', style: t.caption.copyWith(color: t.ok, height: 1.4)),
@@ -1327,7 +1328,7 @@ class _ServerList extends StatelessWidget {
               child: Row(
                 children: [
                   const SizedBox(width: 6),
-                  Icon(LucideIcons300.server, size: 13, color: t.t2),
+                  AppIcon(LucideIcons300.server, size: 13, color: t.t2),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.body.copyWith(height: 1.2)),
@@ -1354,7 +1355,7 @@ class _ServerList extends StatelessWidget {
                 decoration: BoxDecoration(color: s.hovered ? t.f2 : t.f2.withValues(alpha: 0), borderRadius: rounded(6)),
                 child: Row(
                   children: [
-                    Icon(LucideIcons300.plus, size: 13, color: t.t3),
+                    AppIcon(LucideIcons300.plus, size: 13, color: t.t3),
                     const SizedBox(width: 8),
                     Text(
                       left.isEmpty ? 'Every server is picked' : (picked.isEmpty ? 'Pick one or more servers' : 'Add a server'),
@@ -1395,7 +1396,7 @@ class _RunMark extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tk;
     if (run.status == 'running' && run.live) return const SizedBox(width: 14, height: 14, child: Center(child: Busy(size: 11)));
-    return Icon(_runIcon(run.status), size: 14, color: _runColor(t, run.status));
+    return AppIcon(_runIcon(run.status), size: 14, color: _runColor(t, run.status));
   }
 }
 

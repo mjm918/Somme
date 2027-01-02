@@ -73,9 +73,11 @@ pub async fn look_model() -> Option<String> {
 }
 
 /// Asks the LLM to change the look `now` (JSON) as `said` wants. `before`
-/// is the chat so far, oldest first. The model gets the look and the
-/// words, nothing else. Nothing is saved: the answer is a look to try.
-pub async fn look_chat(now: String, said: String, before: Vec<LookTurn>) -> Result<LookReply, ApiError> {
+/// is the chat so far, oldest first. `stickers` are the names of the ones
+/// Somme comes with, `own` of the pictures the user added. The model gets
+/// the look, the names and the words, nothing else. Nothing is saved: the
+/// answer is a look to try.
+pub async fn look_chat(now: String, said: String, before: Vec<LookTurn>, stickers: Vec<String>, own: Vec<String>) -> Result<LookReply, ApiError> {
     let app = state::app()?;
     let settings = app.settings.get();
     let now = parse(&now)?;
@@ -85,7 +87,7 @@ pub async fn look_chat(now: String, said: String, before: Vec<LookTurn>) -> Resu
     }
     let services = app.services.clone();
     let before: Vec<looks::Turn> = before.into_iter().map(|turn| looks::Turn { said: turn.said, reply: turn.reply }).collect();
-    let reply = run(async move { looks::chat(&services, &settings, &now, &before, &said).await }).await.map_err(failed)?;
+    let reply = run(async move { looks::chat(&services, &settings, &now, &before, &said, &looks::Art { stickers, own }).await }).await.map_err(failed)?;
     Ok(LookReply {
         say: reply.say,
         look: reply.look.as_ref().map(text_of).transpose()?,

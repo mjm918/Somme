@@ -8,6 +8,7 @@ import '../../core/core.dart';
 import '../../shell/app_shell.dart' show EmptyState, PageHeader, confirm, sideList;
 import '../../src/rust/api/secrets.dart' as rs;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/menu.dart';
 import '../../widgets/motion.dart';
@@ -353,7 +354,7 @@ class SecretsPageState extends State<SecretsPage> {
                 padding: const EdgeInsets.only(bottom: 12, left: 2),
                 child: Row(
                   children: [
-                    Icon(LucideIcons300.folder, size: 13, color: t.t2),
+                    AppIcon(LucideIcons300.folder, size: 13, color: t.t2),
                     const SizedBox(width: 6),
                     LinkText(folder, onTap: () => core.work.openLocal(dir: folder.startsWith('~') ? '${homeDir ?? ''}${folder.substring(1)}' : folder)),
                     const SizedBox(width: 6),
@@ -436,7 +437,7 @@ class SecretsPageState extends State<SecretsPage> {
               children: [
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Icon(LucideIcons300.lock, size: 13, color: t.t3),
+                  child: AppIcon(LucideIcons300.lock, size: 13, color: t.t3),
                 ),
                 const SizedBox(width: 7),
                 Expanded(
@@ -614,7 +615,7 @@ class _Place extends StatelessWidget {
           decoration: BoxDecoration(color: on ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: rounded(8)),
           child: Row(
             children: [
-              Icon(icon, size: 16, color: on ? t.tx : t.t2),
+              AppIcon(icon, size: 16, color: on ? t.tx : t.t2),
               const SizedBox(width: 9),
               Expanded(
                 child: Text(

@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../src/rust/api/github.dart' as gh;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/surfaces.dart';
@@ -208,7 +209,7 @@ class _ListState extends State<_List> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 13, color: on ? t.tx : (s.hovered ? t.t2 : t.t3)),
+              AppIcon(icon, size: 13, color: on ? t.tx : (s.hovered ? t.t2 : t.t3)),
               const SizedBox(width: 5),
               // Only the color tells which one is on, so the row does not move.
               Text(text, style: t.small.copyWith(height: 1.2, color: on || s.hovered ? t.tx : t.t2)),
@@ -236,7 +237,7 @@ class _ListState extends State<_List> {
                   fontSize: 12.5,
                   padding: const EdgeInsets.only(left: 9, right: 6),
                   hint: 'Filter, like label:bug or author:octocat',
-                  leading: Icon(LucideIcons300.search, size: 13, color: t.t3),
+                  leading: AppIcon(LucideIcons300.search, size: 13, color: t.t3),
                   onSubmitted: model.setFilter,
                 ),
               ),
@@ -278,7 +279,7 @@ class _ListState extends State<_List> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(pull ? LucideIcons300.gitPullRequest : LucideIcons300.circleDot, size: 22, color: t.t3),
+                      AppIcon(pull ? LucideIcons300.gitPullRequest : LucideIcons300.circleDot, size: 22, color: t.t3),
                       const SizedBox(height: 8),
                       Text('No ${model.open ? 'open' : 'closed'} $what match.', style: t.small),
                     ],
@@ -350,7 +351,7 @@ class _Row extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Icon(icon, size: 15, color: toneColor(tone, t)),
+              child: AppIcon(icon, size: 15, color: toneColor(tone, t)),
             ),
             const SizedBox(width: 9),
             Expanded(
@@ -390,13 +391,13 @@ class _Row extends StatelessWidget {
             if (checks != null)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: Icon(checks.$1, size: 13, color: checks.$2),
+                child: AppIcon(checks.$1, size: 13, color: checks.$2),
               ),
             if (item.comments > 0) ...[
               const SizedBox(width: 7),
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: Icon(LucideIcons300.messageSquare, size: 12, color: t.t3),
+                child: AppIcon(LucideIcons300.messageSquare, size: 12, color: t.t3),
               ),
               const SizedBox(width: 3),
               Text('${item.comments}', style: t.caption.copyWith(color: t.t3)),

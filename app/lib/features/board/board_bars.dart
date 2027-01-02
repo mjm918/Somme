@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/menu.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/surfaces.dart';
@@ -42,7 +43,7 @@ class BarButton extends StatelessWidget {
             borderRadius: rounded(8),
           ),
           alignment: Alignment.center,
-          child: Icon(icon, size: iconSize, color: onTap == null ? t.t3 : (color ?? (on ? t.accentText : t.tx.withValues(alpha: .85)))),
+          child: AppIcon(icon, size: iconSize, color: onTap == null ? t.t3 : (color ?? (on ? t.accentText : t.tx.withValues(alpha: .85)))),
         ),
       ),
     );
@@ -223,7 +224,7 @@ class _WithMenu extends StatelessWidget {
                 cursor: SystemMouseCursors.click,
                 child: Padding(
                   padding: const EdgeInsets.all(2),
-                  child: Icon(LucideIcons300.chevronDown, size: 9, color: t.t2),
+                  child: AppIcon(LucideIcons300.chevronDown, size: 9, color: t.t2),
                 ),
               ),
             ),

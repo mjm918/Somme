@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import 'core/core.dart';
 import 'features/agents/guard_layer.dart';
 import 'features/looks/looks.dart';
+import 'features/looks/sticker_layer.dart';
 import 'platform/native.dart';
 import 'platform/open_with.dart';
 import 'platform/platform_info.dart' show initWindowChrome;
@@ -22,6 +23,7 @@ import 'src/rust/api/lsp.dart' as ls;
 import 'src/rust/api/open_with.dart' as ow;
 import 'src/rust/frb_generated.dart';
 import 'theme/tokens.dart';
+import 'widgets/stickers.dart';
 import 'widgets/surfaces.dart';
 
 Future<void> main(List<String> args) async {
@@ -84,6 +86,7 @@ class _SommeAppState extends State<SommeApp> with WidgetsBindingObserver {
   Future<void> _start() async {
     try {
       await core.start(testDir: widget.testDir.isEmpty ? null : widget.testDir);
+      ownPictures.open(core.info.dataDir);
       _syncLook();
       if (mounted) setState(() => _ready = true);
       // The terminal colours are set by now, so the first tabs can open.
@@ -214,6 +217,8 @@ class _Root extends StatelessWidget {
                     ),
                     child: child,
                   ),
+                  // The look's stickers: over the pages, under what asks.
+                  if (ready && error == null) const StickerLayer(),
                   const PaletteLayer(),
                   const PromptLayer(),
                   const GuardLayer(),

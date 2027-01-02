@@ -14,6 +14,7 @@ import '../../src/rust/api/data.dart' as data;
 import '../../src/rust/api/terminal.dart' as rs;
 import '../../theme/app_themes.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/pressable.dart';
@@ -219,11 +220,11 @@ class _SettingsPageState extends State<SettingsPage> {
     return [
       _Group('Look', [
         _Row(
-          'Looks look chat AI file load share theme color design glass corners',
+          'Looks look chat AI file load share theme color design glass corners icons stickers background pattern side panel',
           const [],
           SettingRow(
             title: 'Looks',
-            note: 'A look is a small file: colors, glass and corners. Make one by chat, or load one a friend made.',
+            note: 'A look is a small file: colors, icons, the side panel, background and stickers. Make one by chat, or load one a friend made.',
             control: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -634,7 +635,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             height: 28,
                             radius: 8,
                             padding: const EdgeInsets.only(left: 9, right: 4),
-                            leading: Icon(LucideIcons300.search, size: 14, color: t.t2),
+                            leading: AppIcon(LucideIcons300.search, size: 14, color: t.t2),
                             trailing: [if (searching) WIconButton(icon: LucideIcons300.x, label: 'Clear', size: 22, iconSize: 12, onTap: _search.clear)],
                           ),
                           const SizedBox(height: 10),

@@ -7,6 +7,7 @@ import '../../core/core.dart';
 import '../../src/rust/api/notes.dart' as rs;
 import '../../theme/tokens.dart';
 import '../../shell/app_shell.dart' show confirm;
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/menu.dart';
 import '../terminal/term_controller.dart';
@@ -365,7 +366,7 @@ class _PlaceNote extends StatelessWidget {
         padding: const EdgeInsets.only(left: 12, right: 4),
         child: Row(
           children: [
-            Icon(note.hosts.isNotEmpty ? LucideIcons300.server : LucideIcons300.folder, size: 13, color: t.t2),
+            AppIcon(note.hosts.isNotEmpty ? LucideIcons300.server : LucideIcons300.folder, size: 13, color: t.t2),
             const SizedBox(width: 8),
             Expanded(
               child: Text.rich(

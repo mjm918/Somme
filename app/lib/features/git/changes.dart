@@ -7,6 +7,7 @@ import '../../core/core.dart';
 import '../../core/work_tab.dart';
 import '../../src/rust/api/git.dart' as git;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/surfaces.dart';
@@ -206,7 +207,7 @@ class _ChangesViewState extends State<ChangesView> {
             Expanded(
               child: Row(
                 children: [
-                  Icon(_tab.commit != null ? LucideIcons300.gitCommitHorizontal : LucideIcons300.fileDiff, size: 15, color: t.accentText),
+                  AppIcon(_tab.commit != null ? LucideIcons300.gitCommitHorizontal : LucideIcons300.fileDiff, size: 15, color: t.accentText),
                   const SizedBox(width: 9),
                   Flexible(
                     child: Text(
@@ -225,7 +226,7 @@ class _ChangesViewState extends State<ChangesView> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(LucideIcons300.gitBranch, size: 11, color: t.t3),
+                          AppIcon(LucideIcons300.gitBranch, size: 11, color: t.t3),
                           const SizedBox(width: 5),
                           Text(branch, style: t.caption.copyWith(color: t.t2, height: 1.2)),
                         ],

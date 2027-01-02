@@ -6,6 +6,7 @@ import '../../core/core.dart';
 import '../../platform/platform_info.dart' as os;
 import '../../src/rust/api/agents.dart' as ag;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/surfaces.dart';
@@ -137,7 +138,7 @@ class _SetUpAi extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
       child: Row(
         children: [
-          Icon(LucideIcons300.sparkles, size: 16, color: t.t2),
+          AppIcon(LucideIcons300.sparkles, size: 16, color: t.t2),
           const SizedBox(width: 11),
           Expanded(
             child: Column(
@@ -519,7 +520,7 @@ class _GuardSetupState extends State<_GuardSetup> {
                 padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
                 child: Row(
                   children: [
-                    Icon(rule.asks ? LucideIcons300.circleQuestionMark : LucideIcons300.shieldX, size: 14, color: rule.asks ? t.warn : t.bad),
+                    AppIcon(rule.asks ? LucideIcons300.circleQuestionMark : LucideIcons300.shieldX, size: 14, color: rule.asks ? t.warn : t.bad),
                     const SizedBox(width: 9),
                     Expanded(child: Text(rule.text, style: t.body.copyWith(height: 1.3))),
                   ],
@@ -596,7 +597,7 @@ class _GuardSetupState extends State<_GuardSetup> {
                     children: [
                       Padding(
                         padding: const EdgeInsets.only(top: 1),
-                        child: Icon(icon, size: 16, color: tint),
+                        child: AppIcon(icon, size: 16, color: tint),
                       ),
                       const SizedBox(width: 9),
                       Expanded(

@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 
 import '../platform/platform_info.dart' as os;
 import '../theme/tokens.dart';
+import 'app_icon.dart';
 import 'menu.dart';
 import 'motion.dart';
 import 'pressable.dart';
@@ -65,7 +66,7 @@ class WButton extends StatelessWidget {
             mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (icon != null) ...[Icon(icon, size: big ? 15 : 14, color: fg), SizedBox(width: big ? 7 : 6)],
+              if (icon != null) ...[AppIcon(icon, size: big ? 15 : 14, tint: !primary, color: fg), SizedBox(width: big ? 7 : 6)],
               Flexible(
                 child: Text(
                   label,
@@ -115,7 +116,7 @@ class WIconButton extends StatelessWidget {
             color: s.hovered || active ? (color == null ? t.f2 : color!.withValues(alpha: .18)) : Colors.transparent,
             borderRadius: rounded(7),
           ),
-          child: Icon(icon, size: iconSize, color: color ?? (s.hovered || active ? t.tx : t.t2)),
+          child: AppIcon(icon, size: iconSize, color: color ?? (s.hovered || active ? t.tx : t.t2)),
         ),
       ),
     );
@@ -272,7 +273,7 @@ class WCheck extends StatelessWidget {
               duration: Motion.fast,
               curve: Motion.smooth,
               opacity: on ? 1 : 0,
-              child: Icon(mixed && !value ? LucideIcons300.minus : LucideIcons300.check, size: 11, color: t.onAccent),
+              child: AppIcon(mixed && !value ? LucideIcons300.minus : LucideIcons300.check, size: 11, tint: false, color: t.onAccent),
             ),
           ),
           const SizedBox(width: 7),
@@ -447,7 +448,7 @@ class TokenChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[Icon(icon, size: 13, color: t.accentText), const SizedBox(width: 5)],
+          if (icon != null) ...[AppIcon(icon, size: 13, color: t.accentText), const SizedBox(width: 5)],
           Text(
             label,
             style: TextStyle(fontSize: 12, height: 1.2, fontWeight: FontWeight.w500, color: t.accentText),
@@ -559,7 +560,7 @@ class WSelect<T> extends StatelessWidget {
                   style: t.body.copyWith(height: 1.2, color: found ? t.tx : t.t3),
                 ),
               ),
-              Icon(Icons.unfold_more_rounded, size: 15, color: t.t2),
+              AppIcon(Icons.unfold_more_rounded, size: 15, color: t.t2),
             ],
           ),
         ),
@@ -587,7 +588,7 @@ class NumberStepper extends StatelessWidget {
         width: 28,
         height: 24,
         decoration: BoxDecoration(color: s.pressed ? t.f3 : (s.hovered ? t.f2 : t.f2.withValues(alpha: 0)), borderRadius: rounded(6)),
-        child: Icon(icon, size: 13, color: onTap == null ? t.t3 : t.tx),
+        child: AppIcon(icon, size: 13, color: onTap == null ? t.t3 : t.tx),
       ),
     );
     return Container(

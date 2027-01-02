@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 import '../../core/core.dart';
 import '../../src/rust/api/data.dart' as data;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/surfaces.dart';
@@ -309,7 +310,7 @@ class PageSearch extends StatelessWidget {
           height: 28,
           radius: 8,
           padding: const EdgeInsets.only(left: 9, right: 2),
-          leading: Icon(LucideIcons300.search, size: 14, color: t.t2),
+          leading: AppIcon(LucideIcons300.search, size: 14, color: t.t2),
           onSubmitted: onSubmitted,
           trailing: [
             if (controller.text.isNotEmpty)

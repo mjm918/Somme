@@ -11,22 +11,31 @@ import '../../core/core.dart';
 import '../../platform/platform_info.dart' as os;
 import '../../src/rust/api/looks.dart' as rs;
 import '../../theme/app_themes.dart';
+import '../../theme/dress.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/filled_icons.dart';
 import '../../widgets/pressable.dart';
+import '../../widgets/stickers.dart';
 import '../../widgets/surfaces.dart';
 import '../settings/ai_settings.dart' show aiModel;
+import 'sticker_tray.dart';
 
-/// Looks: the app's colors, glass, corners and text sizes as one small
-/// file. A look is changed by chatting with the LLM, which gets the look
-/// file and the user's words and nothing else. A changed look is on trial
+/// Looks: the app's colors, glass, corners, text sizes, side panel, icons,
+/// background and stickers as one small file. A look is changed by chatting
+/// with the LLM, which gets the look file, the names of the stickers and
+/// pictures there are, and the user's words, and nothing else. Stickers can
+/// also be put on by hand. A changed look is on trial
 /// first: it shows everywhere, with a bar to keep it or go back.
 
 const double lookChatWidth = 300;
 
 /// Whether the look chat shows, at the right of the window.
 final lookChatOpen = ValueNotifier<bool>(false);
+
+/// Whether that panel shows the stickers, in place of the chat.
+final lookStickers = ValueNotifier<bool>(false);
 
 /// Opens the look chat.
 void openLookChat() {
@@ -91,6 +100,62 @@ Map<String, dynamic> lookNow() {
   look['font'] = s.savedFont;
   look['fontEverywhere'] = s.fontEverywhere;
   return look;
+}
+
+/// Changes the look by hand. It goes on trial, as a change by chat does.
+void changeLook(void Function(Map<String, dynamic> look) change) {
+  final s = core.settings;
+  final now = lookNow();
+  final look = jsonDecode(jsonEncode(now)) as Map<String, dynamic>;
+  change(look);
+  try {
+    final made = jsonDecode(rs.lookTidy(look: jsonEncode(look))) as Map<String, dynamic>;
+    // One of Somme's own themes is never written over: it gets a name of
+    // its own. A look the user keeps stays the one it is.
+    made['name'] = s.freeLookName(made['name'] as String, changing: now['name'] as String?);
+    made['from'] = look['from'] ?? 'chat';
+    s.tryLook(made);
+  } on Object catch (e) {
+    core.notes.show(sayError(e), bad: true);
+  }
+}
+
+/// Changes the stickers by hand.
+void changeStickers(void Function(List<StickerSpot> all) change) => changeLook((look) {
+  final all = [...Dress.fromLook(look).stickers];
+  change(all);
+  look['stickers'] = [for (final spot in all) spot.toLook()];
+});
+
+/// Stickers one look may have.
+const mostStickers = 24;
+
+/// The stickers of a look the model [made] from the one that was there when
+/// it was [asked]. What was done to them by hand while it was thinking, in
+/// the look that shows [now], is not lost.
+List<Map<String, dynamic>> stickersAfter({required Map<String, dynamic> asked, required Map<String, dynamic> now, required Map<String, dynamic> made}) {
+  List<Map<String, dynamic>> all(Map<String, dynamic> look) => [for (final spot in Dress.fromLook(look).stickers) spot.toLook()];
+  final before = all(asked), here = all(now), next = all(made);
+  final old = {for (final spot in before) jsonEncode(spot)};
+  // The model left the stickers alone: they are as they are now.
+  if (jsonEncode(next) == jsonEncode(before)) return here;
+  final there = {for (final spot in next) jsonEncode(spot)};
+  return [
+    ...next,
+    for (final spot in here)
+      if (!old.contains(jsonEncode(spot)) && !there.contains(jsonEncode(spot))) spot,
+  ].take(mostStickers).toList();
+}
+
+/// Puts a sticker on the window, where it is seen at once. A few in a row
+/// don't land on top of each other.
+void addSticker(String name) {
+  final count = Dress.fromLook(lookNow()).stickers.length;
+  if (count >= mostStickers) {
+    core.notes.show('A look can have $mostStickers stickers. Remove one first.', bad: true);
+    return;
+  }
+  changeStickers((all) => all.add(StickerSpot(name: name, x: 38 + (count * 11) % 33, y: 42 + (count * 17) % 41)));
 }
 
 /// One thing said in the look chat, and what came back.
@@ -162,7 +227,7 @@ class LookChat extends ChangeNotifier {
     final s = core.settings;
     try {
       final now = lookNow();
-      final reply = await rs.lookChat(now: jsonEncode(now), said: text, before: before);
+      final reply = await rs.lookChat(now: jsonEncode(now), said: text, before: before, stickers: stickerNames.toList(), own: ownPictures.names);
       if (round != _round) return;
       turn.reply = reply.say;
       turn.changes = reply.changes;
@@ -178,6 +243,7 @@ class LookChat extends ChangeNotifier {
           look['font'] = now['font'];
           turn.notes.add("This computer doesn't have the font $font, so the font stays as it is.");
         }
+        look['stickers'] = stickersAfter(asked: now, now: lookNow(), made: look);
         s.tryLook(look);
       }
     } on Object catch (e) {
@@ -216,7 +282,8 @@ final lookChat = LookChat();
 
 // ---------------------------------------------------------------- files
 
-/// Picks a look file, keeps the look and uses it.
+/// Picks a look file and puts the look on trial, as a change by chat is:
+/// someone else made it, so there is always a way back on the window.
 Future<void> loadLookFile() async {
   final ext = rs.lookFileExt();
   final file = await picker.openFile(
@@ -232,15 +299,11 @@ Future<void> loadLookFile() async {
     final look = jsonDecode(read.look) as Map<String, dynamic>;
     final s = core.settings;
     look['name'] = s.freeLookName(look['name'] as String);
-    s.endTrial();
-    s.useLook({
+    s.tryLook({
       for (final field in look.entries)
         if (!SettingsModel.lookExtras.contains(field.key)) field.key: field.value,
     });
-    core.notes.show([
-      'Loaded the look ${look['name']}.',
-      ...read.notes,
-    ].join(' '));
+    core.notes.show(['This is the look ${look['name']}. Keep it, or go back.', ...read.notes].join(' '));
   } on Object catch (e) {
     core.notes.show(e is String ? e : sayError(e), bad: true);
   }
@@ -253,7 +316,11 @@ Future<void> saveLookFile(Map<String, dynamic> look) async {
   if (where == null) return;
   try {
     await File(where.path).writeAsString(rs.lookFile(look: jsonEncode(look)));
-    core.notes.show('Saved the look ${look['name']} as a file.');
+    final own = Dress.fromLook(look);
+    final pictures =
+        own.ground.picture.isNotEmpty ||
+        [...own.stickers.map((spot) => spot.name), ...own.sidebar.iconStickers.values].any((name) => !stickerNames.contains(name));
+    core.notes.show('Saved the look ${look['name']} as a file.${pictures ? ' Your own pictures are not in it.' : ''}');
   } on Object catch (e) {
     core.notes.show(sayError(e), bad: true);
   }
@@ -284,7 +351,15 @@ class LookTrialBar extends StatelessWidget {
               children: [
                 Text('Trying a new look', style: t.bodyStrong),
                 const SizedBox(width: 14),
-                WButton(label: 'Go Back', height: 28, onTap: core.settings.endTrial),
+                WButton(
+                  label: 'Go Back',
+                  height: 28,
+                  onTap: () {
+                    // An answer on its way was asked about this look.
+                    lookChat.stop();
+                    core.settings.endTrial();
+                  },
+                ),
                 const SizedBox(width: 6),
                 WButton(label: 'Keep', primary: true, height: 28, onTap: core.settings.keepTrial),
               ],
@@ -316,6 +391,7 @@ class _LookChatPanelState extends State<LookChatPanel> {
     super.initState();
     lookChat.start();
     lookChat.addListener(_changed);
+    lookStickers.addListener(_changed);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focus.requestFocus();
     });
@@ -324,6 +400,7 @@ class _LookChatPanelState extends State<LookChatPanel> {
   @override
   void dispose() {
     lookChat.removeListener(_changed);
+    lookStickers.removeListener(_changed);
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -371,8 +448,18 @@ class _LookChatPanelState extends State<LookChatPanel> {
                 ],
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 9),
+              child: ValueListenableBuilder(
+                valueListenable: lookStickers,
+                builder: (context, stickers, _) =>
+                    Segmented(items: const ['Ask AI', 'Stickers'], index: stickers ? 1 : 0, onChanged: (index) => lookStickers.value = index == 1),
+              ),
+            ),
             const Hairline(),
-            if (!chat.checked)
+            if (lookStickers.value)
+              const Expanded(child: StickerTray())
+            else if (!chat.checked)
               const Expanded(child: SizedBox.shrink())
             else if (model == null)
               const Expanded(child: _NoModel())
@@ -396,7 +483,10 @@ class _LookChatPanelState extends State<LookChatPanel> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final idea in chat.turns.isEmpty ? const ['Warm and dark', 'Light and calm', 'Softer corners'] : const ['Lighter', 'More glass', 'Bigger text'])
+                    for (final idea
+                        in chat.turns.isEmpty
+                            ? const ['Pink and cute', 'Warm and dark', 'Side panel at the bottom', 'Filled icons']
+                            : const ['Lighter', 'More stickers', 'Another terminal color'])
                       WButton(label: idea, height: 26, onTap: chat.busy ? null : () => _send(idea)),
                   ],
                 ),
@@ -425,7 +515,7 @@ class _LookChatPanelState extends State<LookChatPanel> {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 9),
-                child: Text('$model gets this look and your words. Nothing else.', style: t.caption),
+                child: Text('$model gets this look, the names of stickers and your pictures, and your words. Nothing else.', style: t.caption),
               ),
             ],
           ],
@@ -460,7 +550,7 @@ class _RoundButton extends StatelessWidget {
             color: filled ? (s.hovered ? Color.alphaBlend(Colors.white.withValues(alpha: .1), t.accent) : t.accent) : (s.hovered ? t.f3 : t.f2),
             borderRadius: rounded(10),
           ),
-          child: Icon(icon, size: filled ? 16 : 12, color: filled ? t.onAccent : t.tx),
+          child: AppIcon(icon, size: filled ? 16 : 12, tint: !filled, color: filled ? t.onAccent : t.tx),
         ),
       ),
     );
@@ -479,7 +569,10 @@ class _Intro extends StatelessWidget {
       children: [
         Text('Say how Somme should look', style: t.bodyStrong),
         const SizedBox(height: 6),
-        Text('Colors, glass, corners, text size and the terminal’s colors can change. You see it at once, then keep it or go back.', style: t.small),
+        Text(
+          'Colors, the terminal, icons, text size, where the side panel and the tabs are, the background and stickers can change. You see it at once, then keep it or go back.',
+          style: t.small,
+        ),
         const SizedBox(height: 8),
         Text('$resetLookKeys brings Somme Dark back at any time.', style: t.small),
       ],
@@ -537,10 +630,7 @@ class _TurnView extends StatelessWidget {
           Text('Asking ${lookChat.model ?? 'the model'}…', style: t.small)
         else if (error != null) ...[
           Text(error, style: t.small.copyWith(color: t.bad)),
-          if (last && error != 'Stopped.') ...[
-            const SizedBox(height: 8),
-            WButton(label: 'Try Again', height: 26, onTap: lookChat.again),
-          ],
+          if (last && error != 'Stopped.') ...[const SizedBox(height: 8), WButton(label: 'Try Again', height: 26, onTap: lookChat.again)],
         ] else ...[
           if (reply != null) Text(reply, style: t.body),
           if (turn.changes.isNotEmpty) ...[
@@ -549,10 +639,7 @@ class _TurnView extends StatelessWidget {
               radius: 10,
               child: Column(
                 children: [
-                  for (final (index, change) in turn.changes.indexed) ...[
-                    if (index > 0) const Hairline(),
-                    _ChangeRow(change),
-                  ],
+                  for (final (index, change) in turn.changes.indexed) ...[if (index > 0) const Hairline(), _ChangeRow(change)],
                 ],
               ),
             ),
@@ -609,7 +696,11 @@ class _ChangeRow extends StatelessWidget {
                 if (change.now.isNotEmpty) ...[
                   if (change.colors.isNotEmpty) const SizedBox(width: 7),
                   Flexible(
-                    child: Text(change.now, style: t.small.copyWith(color: t.tx), overflow: TextOverflow.ellipsis),
+                    child: Text(
+                      change.now,
+                      style: t.small.copyWith(color: t.tx),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
               ],
@@ -644,7 +735,13 @@ class KeptLooks extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(height: 24, child: Align(alignment: Alignment.centerLeft, child: Text('Your looks', style: t.body.copyWith(height: 1.25)))),
+          SizedBox(
+            height: 24,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text('Your looks', style: t.body.copyWith(height: 1.25)),
+            ),
+          ),
           const SizedBox(height: 5),
           for (final look in looks)
             Padding(
@@ -702,9 +799,17 @@ class _Dots extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(width: 22, height: 3, decoration: BoxDecoration(color: theme.foreground, borderRadius: rounded(2))),
+          Container(
+            width: 22,
+            height: 3,
+            decoration: BoxDecoration(color: theme.foreground, borderRadius: rounded(2)),
+          ),
           const SizedBox(height: 4),
-          Container(width: 14, height: 3, decoration: BoxDecoration(color: theme.primary, borderRadius: rounded(2))),
+          Container(
+            width: 14,
+            height: 3,
+            decoration: BoxDecoration(color: theme.primary, borderRadius: rounded(2)),
+          ),
         ],
       ),
     );

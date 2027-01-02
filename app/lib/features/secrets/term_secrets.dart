@@ -5,6 +5,7 @@ import '../../core/core.dart';
 import '../../platform/platform_info.dart' as os;
 import '../../src/rust/api/secrets.dart' as rs;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/menu.dart';
 import '../../widgets/motion.dart';
@@ -63,7 +64,7 @@ class TermSecretsButton extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(LucideIcons300.keyRound, size: 13, color: t.tx),
+                  AppIcon(LucideIcons300.keyRound, size: 13, color: t.tx),
                   const SizedBox(width: 6),
                   Text(secretStore.labelFor(from.project, from.env), style: t.small.copyWith(color: t.tx)),
                 ],
@@ -328,7 +329,7 @@ class SpotBanner extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(LucideIcons300.keyRound, size: 14, color: t.t2),
+                        AppIcon(LucideIcons300.keyRound, size: 14, color: t.t2),
                         const SizedBox(width: 9),
                         Flexible(
                           child: Text('That looks like ${found.kind}. Keep it in Secrets?', style: t.small.copyWith(color: t.tx)),

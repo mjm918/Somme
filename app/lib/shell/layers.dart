@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 import '../core/core.dart';
 import '../src/rust/api/app.dart' as api;
 import '../theme/tokens.dart';
+import '../widgets/app_icon.dart';
 import '../widgets/controls.dart';
 import '../widgets/motion.dart';
 import '../widgets/surfaces.dart';
@@ -220,7 +221,7 @@ class _PromptSheetState extends State<_PromptSheet> {
                                 width: 34,
                                 height: 34,
                                 decoration: BoxDecoration(color: t.f2, borderRadius: rounded(9)),
-                                child: Icon(icon, size: 17, color: changed ? t.warn : t.accentText),
+                                child: AppIcon(icon, size: 17, color: changed ? t.warn : t.accentText),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -330,7 +331,7 @@ class NotesLayer extends StatelessWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(note.bad ? LucideIcons300.circleAlert : LucideIcons300.check, size: 14, color: note.bad ? t.bad : t.ok),
+                                AppIcon(note.bad ? LucideIcons300.circleAlert : LucideIcons300.check, size: 14, color: note.bad ? t.bad : t.ok),
                                 const SizedBox(width: 8),
                                 Flexible(child: Text(note.text, style: t.body.copyWith(height: 1.25))),
                               ],

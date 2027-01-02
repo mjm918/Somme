@@ -17,10 +17,17 @@ import 'terminal.dart';
 Future<String?> lookModel() => RustLib.instance.api.crateApiLooksLookModel();
 
 /// Asks the LLM to change the look `now` (JSON) as `said` wants. `before`
-/// is the chat so far, oldest first. The model gets the look and the
-/// words, nothing else. Nothing is saved: the answer is a look to try.
-Future<LookReply> lookChat({required String now, required String said, required List<LookTurn> before}) =>
-    RustLib.instance.api.crateApiLooksLookChat(now: now, said: said, before: before);
+/// is the chat so far, oldest first. `stickers` are the names of the ones
+/// Somme comes with, `own` of the pictures the user added. The model gets
+/// the look, the names and the words, nothing else. Nothing is saved: the
+/// answer is a look to try.
+Future<LookReply> lookChat({
+  required String now,
+  required String said,
+  required List<LookTurn> before,
+  required List<String> stickers,
+  required List<String> own,
+}) => RustLib.instance.api.crateApiLooksLookChat(now: now, said: said, before: before, stickers: stickers, own: own);
 
 /// Reads the text of a look file. The look comes back safe to use: numbers
 /// in range, and text that would be too faint made stronger.

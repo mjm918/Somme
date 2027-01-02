@@ -495,8 +495,12 @@ class FolderTree extends ChangeNotifier {
   /// Folders shown open.
   final Set<String> expanded = {};
 
+  /// The open folder and every folder above it.
+  Set<String> way = const {};
+
   void clear() {
     root = null;
+    way = const {};
     kids.clear();
     failed.clear();
     loading.clear();
@@ -533,6 +537,7 @@ class FolderTree extends ChangeNotifier {
       walk = up;
     }
     root = chain.last;
+    way = chain.toSet();
     expanded.addAll(chain);
     for (final dir in chain.skip(1)) {
       if (!kids.containsKey(dir)) _load(dir);

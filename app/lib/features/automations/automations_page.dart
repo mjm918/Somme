@@ -5,6 +5,7 @@ import '../../core/core.dart';
 import '../../shell/app_shell.dart' show EmptyState, PageHeader, confirm, sideList;
 import '../../src/rust/api/automations.dart' as au;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/pressable.dart';
@@ -380,7 +381,7 @@ class _Link extends StatelessWidget {
           decoration: BoxDecoration(color: on ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)), borderRadius: rounded(8)),
           child: Row(
             children: [
-              Icon(icon, size: 14, color: on ? t.tx : t.t2),
+              AppIcon(icon, size: 14, color: on ? t.tx : t.t2),
               const SizedBox(width: 9),
               Text(label, style: t.body.copyWith(height: 1.2, color: on || s.hovered ? t.tx : t.t2)),
             ],

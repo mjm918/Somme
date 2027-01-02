@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/tokens.dart';
+import 'app_icon.dart';
 import 'surfaces.dart';
 
 /// One row of a pop-up menu. [MenuEntry.divider] is a thin line.
@@ -173,7 +174,7 @@ class _MenuRowState extends State<_MenuRow> {
           decoration: BoxDecoration(color: on ? t.accent : Colors.transparent, borderRadius: rounded(6)),
           child: Row(
             children: [
-              if (item.icon != null) ...[Icon(item.icon, size: 14, color: on ? t.onAccent : (item.danger ? t.bad : t.t2)), const SizedBox(width: 8)],
+              if (item.icon != null) ...[AppIcon(item.icon, size: 14, tint: !on, color: on ? t.onAccent : (item.danger ? t.bad : t.t2)), const SizedBox(width: 8)],
               Expanded(
                 child: Text(
                   item.label,
@@ -182,7 +183,7 @@ class _MenuRowState extends State<_MenuRow> {
                   style: TextStyle(fontSize: 13 * t.uiScale, height: 1.2, color: fg),
                 ),
               ),
-              if (item.checked) Icon(Icons.check_rounded, size: 14, color: on ? t.onAccent : t.accentText),
+              if (item.checked) AppIcon(Icons.check_rounded, size: 14, tint: !on, color: on ? t.onAccent : t.accentText),
               if (item.hint != null)
                 Text(
                   item.hint!,

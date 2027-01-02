@@ -121,6 +121,8 @@
 ### Look
 
 - **15 app themes** and many terminal color schemes, light and dark, each mode with its own
+- **Looks by chat**: say "pink and cute" or "side panel at the bottom", see it at once, then keep it or go back. Colors, the terminal, icons, the side panel, the layout, the background
+- **Stickers**: 294 open-source ones, many of them moving, or your own pictures. Drag them where you like
 - **JetBrains Mono** built in, so code lines up on any computer
 
 ## Install

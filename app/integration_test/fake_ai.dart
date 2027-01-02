@@ -15,6 +15,8 @@ class FakeCalls {
 
 /// An answer that does not come until [go] is called: the model thinks.
 class FakeHold {
+  FakeHold([this.say = 'OK']);
+  final String say;
   final _go = Completer<void>();
   void go() {
     if (!_go.isCompleted) _go.complete();
@@ -77,7 +79,7 @@ class FakeAi {
       if (next is FakeHold) await next._go.future;
       final text = switch (next) {
         FakeCalls(:final say) => say,
-        FakeHold() => 'OK',
+        FakeHold(:final say) => say,
         _ => '$next',
       };
       // Tool calls, the way the OpenAI API writes them.

@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 import '../../core/core.dart';
 import '../../src/rust/api/settings.dart' as rs;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/pick_menu.dart';
 import '../../widgets/pressable.dart';
@@ -373,7 +374,7 @@ class _NumberFieldState extends State<NumberField> {
         width: 28,
         height: 24,
         decoration: BoxDecoration(color: s.pressed ? t.f3 : (s.hovered ? t.f2 : t.f2.withValues(alpha: 0)), borderRadius: rounded(6)),
-        child: Icon(icon, size: 13, color: onTap == null ? t.t3 : t.tx),
+        child: AppIcon(icon, size: 13, color: onTap == null ? t.t3 : t.tx),
       ),
     );
     final focused = _focus.hasFocus;

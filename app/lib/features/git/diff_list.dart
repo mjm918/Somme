@@ -9,6 +9,7 @@ import 'package:re_highlight/re_highlight.dart';
 import '../../core/core.dart';
 import '../../src/rust/api/git.dart' as git;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/pressable.dart';
 import '../editor/code_theme.dart';
 import '../editor/languages.dart';
@@ -606,10 +607,10 @@ class DiffListState extends State<DiffList> {
                   turns: folded ? 0 : .25,
                   duration: Motion.fast,
                   curve: Motion.smooth,
-                  child: Icon(LucideIcons300.chevronRight, size: 13, color: t.t3),
+                  child: AppIcon(LucideIcons300.chevronRight, size: 13, color: t.t3),
                 ),
                 const SizedBox(width: 7),
-                Icon(_statusIcon(file.status), size: 13, color: color),
+                AppIcon(_statusIcon(file.status), size: 13, color: color),
                 const SizedBox(width: 8),
                 if (old != null) Text('$old → ', style: t.small.copyWith(height: 1.2)),
                 Text(dir, style: t.small.copyWith(height: 1.2)),

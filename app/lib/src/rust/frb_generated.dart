@@ -570,7 +570,13 @@ abstract class RustLibApi extends BaseApi {
 
   Future<List<LogDto>> crateApiDataLogsList({String? hostId});
 
-  Future<LookReply> crateApiLooksLookChat({required String now, required String said, required List<LookTurn> before});
+  Future<LookReply> crateApiLooksLookChat({
+    required String now,
+    required String said,
+    required List<LookTurn> before,
+    required List<String> stickers,
+    required List<String> own,
+  });
 
   String crateApiLooksLookFile({required String look});
 
@@ -5464,7 +5470,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiDataLogsListConstMeta => const TaskConstMeta(debugName: "logs_list", argNames: ["hostId"]);
 
   @override
-  Future<LookReply> crateApiLooksLookChat({required String now, required String said, required List<LookTurn> before}) {
+  Future<LookReply> crateApiLooksLookChat({
+    required String now,
+    required String said,
+    required List<LookTurn> before,
+    required List<String> stickers,
+    required List<String> own,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -5472,17 +5484,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(now, serializer);
           sse_encode_String(said, serializer);
           sse_encode_list_look_turn(before, serializer);
+          sse_encode_list_String(stickers, serializer);
+          sse_encode_list_String(own, serializer);
           pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 231, port: port_);
         },
         codec: SseCodec(decodeSuccessData: sse_decode_look_reply, decodeErrorData: sse_decode_api_error),
         constMeta: kCrateApiLooksLookChatConstMeta,
-        argValues: [now, said, before],
+        argValues: [now, said, before, stickers, own],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiLooksLookChatConstMeta => const TaskConstMeta(debugName: "look_chat", argNames: ["now", "said", "before"]);
+  TaskConstMeta get kCrateApiLooksLookChatConstMeta => const TaskConstMeta(debugName: "look_chat", argNames: ["now", "said", "before", "stickers", "own"]);
 
   @override
   String crateApiLooksLookFile({required String look}) {

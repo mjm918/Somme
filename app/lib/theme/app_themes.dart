@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'dress.dart';
+
 /// An app color theme: a small palette that becomes the whole look, so the
 /// sidebar, menus, buttons and lists all follow it.
 @immutable
@@ -23,6 +25,7 @@ class AppTheme {
     int cyan, {
     this.glass = .5,
     this.corners = 1,
+    this.dress = Dress.plain,
     this.look,
   }) : background = Color(0xFF000000 | background),
       surface = Color(0xFF000000 | surface),
@@ -65,6 +68,9 @@ class AppTheme {
   /// How round corners are. 1 is Somme's own, 0 is square.
   final double corners;
 
+  /// The side panel, the icons, what is behind everything, and stickers.
+  final Dress dress;
+
   /// The look file this theme was made from: one the user keeps, or one on
   /// trial. Null for the themes Somme comes with.
   final Map<String, dynamic>? look;
@@ -96,6 +102,7 @@ class AppTheme {
       // Past Somme's own, corners grow slowly: a button must not turn
       // into a pill.
       corners: corners <= 1 ? corners : 1 + (corners - 1) * .4,
+      dress: Dress.fromLook(look),
       look: look,
     );
   }

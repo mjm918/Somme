@@ -9,6 +9,7 @@ import '../../platform/platform_info.dart' as os;
 import '../../shell/app_shell.dart' show confirm;
 import '../../src/rust/api/lsp.dart' as ls;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/surfaces.dart';
 import 'code_help.dart';
@@ -422,7 +423,7 @@ class _SuggestRow extends StatelessWidget {
         decoration: BoxDecoration(color: picked ? t.accent : Colors.transparent, borderRadius: rounded(6)),
         child: Row(
           children: [
-            Icon(_icon(item.kind), size: 13, color: picked ? t.onAccent : t.t3),
+            AppIcon(_icon(item.kind), size: 13, tint: !picked, color: picked ? t.onAccent : t.t3),
             const SizedBox(width: 8),
             Expanded(child: name),
             // A few words more, at the row's end.
@@ -524,7 +525,7 @@ class _ProblemLine extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 2),
-          child: Icon(icon, size: 13, color: color),
+          child: AppIcon(icon, size: 13, color: color),
         ),
         const SizedBox(width: 8),
         Flexible(
@@ -678,7 +679,7 @@ class ProblemCount extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(LucideIcons300.triangleAlert, size: 12, color: color),
+                AppIcon(LucideIcons300.triangleAlert, size: 12, color: color),
                 const SizedBox(width: 4),
                 Text('$count', style: t.caption.copyWith(color: color)),
               ],

@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 import '../../core/core.dart';
 import '../../src/rust/api/git.dart' as git;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/surfaces.dart';
@@ -178,7 +179,7 @@ class GraphPanel extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 13, right: 6),
                   child: Row(
                     children: [
-                      Icon(LucideIcons300.gitGraph, size: 15, color: t.accentText),
+                      AppIcon(LucideIcons300.gitGraph, size: 15, color: t.accentText),
                       const SizedBox(width: 9),
                       Text('Graph', style: t.body.copyWith(fontWeight: FontWeight.w600, height: 1.2)),
                       const SizedBox(width: 9),
@@ -494,7 +495,7 @@ class _RefMark extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 10, color: head ? Colors.white : tint),
+            AppIcon(icon, size: 10, color: head ? Colors.white : tint),
             const SizedBox(width: 4),
             Flexible(
               child: Text(

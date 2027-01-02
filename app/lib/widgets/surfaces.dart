@@ -3,8 +3,11 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import '../theme/tokens.dart';
+import 'app_icon.dart';
+import 'stickers.dart';
 
-/// The window ground: a soft neutral diagonal gradient.
+/// The window ground: a soft neutral diagonal gradient, and over it what
+/// the look puts behind everything.
 class WindowGround extends StatelessWidget {
   const WindowGround({super.key, required this.child});
   final Widget child;
@@ -16,20 +19,28 @@ class WindowGround extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: t.window, stops: const [0, .52, 1]),
       ),
-      child: child,
+      // The same widgets with any look: a change of shape here would build
+      // the whole app again.
+      child: Stack(
+        fit: StackFit.expand,
+        children: [const DressedGround(), child],
+      ),
     );
   }
 }
 
 /// A floating glass panel: the sidebar and the side inspector.
 class GlassPanel extends StatelessWidget {
-  const GlassPanel({super.key, required this.child, this.radius = 14, this.padding = EdgeInsets.zero, this.solid = false});
+  const GlassPanel({super.key, required this.child, this.radius = 14, this.padding = EdgeInsets.zero, this.solid = false, this.color});
   final Widget child;
   final double radius;
   final EdgeInsets padding;
 
   /// Use when the panel floats over busy content, so text stays easy to read.
   final bool solid;
+
+  /// Its own color, in place of the glass.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +54,7 @@ class GlassPanel extends StatelessWidget {
           filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: solid ? t.pop : t.glass,
+              color: color ?? (solid ? t.pop : t.glass),
               borderRadius: r,
               border: Border.all(color: t.glassRim, width: .5),
             ),
@@ -140,7 +151,7 @@ class GlyphTile extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(color: onAccent ? const Color(0x38FFFFFF) : t.f2, borderRadius: BorderRadius.circular(size * .275)),
-      child: Icon(icon, size: iconSize ?? size * .45, color: onAccent ? Colors.white : (strong ? t.tx : t.t2)),
+      child: AppIcon(icon, size: iconSize ?? size * .45, tint: !onAccent, color: onAccent ? Colors.white : (strong ? t.tx : t.t2)),
     );
   }
 }

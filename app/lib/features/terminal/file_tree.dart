@@ -11,6 +11,7 @@ import '../../shell/app_shell.dart' show confirm;
 import '../../src/rust/api/auto_chat.dart' as ac;
 import '../../src/rust/api/terminal.dart' as rs;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/menu.dart';
 import '../../widgets/surfaces.dart';
@@ -558,12 +559,12 @@ class _FileTreeState extends State<FileTree> {
                     turns: line.open ? .25 : 0,
                     duration: Motion.fast,
                     curve: Motion.smooth,
-                    child: Icon(LucideIcons300.chevronRight, size: 13, color: t.t3),
+                    child: AppIcon(LucideIcons300.chevronRight, size: 13, color: t.t3),
                   )
                 : null,
           ),
           const SizedBox(width: 3),
-          Icon(icon, size: 14, color: line.dir ? t.accentText : t.t3),
+          AppIcon(icon, size: 14, color: line.dir ? t.accentText : t.t3),
           const SizedBox(width: 7),
           Expanded(
             child: typing
@@ -663,7 +664,7 @@ class _FileTreeState extends State<FileTree> {
                 padding: const EdgeInsets.fromLTRB(11, 7, 6, 7),
                 child: Row(
                   children: [
-                    Icon(LucideIcons300.folderTree, size: 14, color: t.t2),
+                    AppIcon(LucideIcons300.folderTree, size: 14, color: t.t2),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Tooltip(

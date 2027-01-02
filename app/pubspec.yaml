@@ -2,7 +2,7 @@ name: somme
 description: "Somme: a native SSH client and terminal."
 publish_to: 'none'
 
-version: 0.10.0+1
+version: 0.11.0+1
 
 environment:
   sdk: ^3.14.0
@@ -45,8 +45,27 @@ flutter:
   assets:
     - assets/os/
     - assets/brand/
+    - assets/stickers/
 
   fonts:
+    # The app's icons in other styles, for looks: the same codes as the
+    # Lucide font, so one stands in for the other. Thin and Bold are Lucide
+    # (ISC); Fill and Duo are Phosphor (MIT), and Lucide for plain signs.
+    - family: SommeThin
+      fonts:
+        - asset: assets/fonts/Icons/SommeThin.ttf
+    - family: SommeBold
+      fonts:
+        - asset: assets/fonts/Icons/SommeBold.ttf
+    - family: SommeFill
+      fonts:
+        - asset: assets/fonts/Icons/SommeFill.ttf
+    - family: SommeDuo
+      fonts:
+        - asset: assets/fonts/Icons/SommeDuo.ttf
+    - family: SommeDuoBack
+      fonts:
+        - asset: assets/fonts/Icons/SommeDuoBack.ttf
     - family: JetBrains Mono
       fonts:
         - asset: assets/fonts/JetBrainsMono/JetBrainsMono-Regular.ttf

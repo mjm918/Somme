@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons_300.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/pressable.dart';
 import '../../core/core.dart';
+import '../../widgets/app_icon.dart';
 import '../editor/editor_pane.dart';
 import '../git/graph.dart';
 import '../github/github_panel.dart';
@@ -295,7 +296,7 @@ class _AwayBar extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(LucideIcons300.fileCode, size: 12, color: t.t2),
+                          AppIcon(LucideIcons300.fileCode, size: 12, color: t.t2),
                           const SizedBox(width: 6),
                           Flexible(
                             child: ListenableBuilder(
@@ -336,7 +337,7 @@ class _AwayBar extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(LucideIcons300.squareTerminal, size: 12, color: t.t2),
+                          AppIcon(LucideIcons300.squareTerminal, size: 12, color: t.t2),
                           const SizedBox(width: 6),
                           Flexible(
                             child: ListenableBuilder(

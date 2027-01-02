@@ -17,6 +17,7 @@ import '../../core/core.dart';
 import '../../platform/native.dart';
 import '../../platform/platform_info.dart' as os;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/canvas_camera.dart';
 import '../../widgets/menu.dart';
 import '../../widgets/surfaces.dart';
@@ -2040,7 +2041,7 @@ class _Empty extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(LucideIcons300.sparkles, size: 26, color: t.accentText),
+          AppIcon(LucideIcons300.sparkles, size: 26, color: t.accentText),
           const SizedBox(height: 12),
           Text('An empty board', style: t.title),
           const SizedBox(height: 6),

@@ -6,6 +6,7 @@ import '../../core/core.dart';
 import '../../platform/platform_info.dart' as os;
 import '../../src/rust/api/agents.dart' as ag;
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/menu.dart';
 import '../../widgets/pressable.dart';
@@ -229,7 +230,7 @@ class _Head extends StatelessWidget {
                 style: t.caption.copyWith(color: on || s.hovered ? t.tx : t.t2),
               ),
             ),
-            if (on) ...[const SizedBox(width: 3), Icon(down ? LucideIcons300.chevronDown : LucideIcons300.chevronUp, size: 11, color: t.tx)],
+            if (on) ...[const SizedBox(width: 3), AppIcon(down ? LucideIcons300.chevronDown : LucideIcons300.chevronUp, size: 11, color: t.tx)],
           ],
         ),
       );
@@ -287,7 +288,7 @@ class _RunRow extends StatelessWidget {
             color: open ? t.f2 : (s.hovered ? t.f1 : t.f1.withValues(alpha: 0)),
             child: Row(
               children: [
-                Icon(icon, size: 14, color: tint),
+                AppIcon(icon, size: 14, color: tint),
                 const SizedBox(width: 7),
                 SizedBox(
                   width: _Col.status.width,
